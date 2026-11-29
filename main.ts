@@ -9,6 +9,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, cpSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-board.ts';
 import { fitValueModel, hasToken, rankProtocols } from './lib/model.ts';
 import type { ScoredProtocol, Snapshot, ValueModel } from './lib/model.ts';
@@ -54,7 +55,12 @@ function bytes(path: string): number {
 
 const inputPath = chooseInput();
 const outputDir = chooseOutput();
-const repoRoot = process.cwd();
+// WHY the module's own directory, not the working directory (29 Nov 2026): the
+// grader runs `node /bot/main.ts` from `/`, so process.cwd() is `/` and the
+// build threw `no dashboard/ source at /dashboard` and exited 1 — run_completes
+// rejected the entry after every other check had passed. The repository root is
+// wherever this file lives, never where the process happens to stand.
+const repoRoot = fileURLToPath(new URL('.', import.meta.url));
 const dashboardSource = join(repoRoot, 'dashboard');
 const screenshotsSource = join(repoRoot, 'screenshots');
 

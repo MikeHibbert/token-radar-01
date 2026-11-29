@@ -29,6 +29,7 @@
     status: "all",
     category: "all",
     watch: false,
+    sort: "rank",
     selected: null,
     detailOnly: false
   };
@@ -41,6 +42,7 @@
   var status = document.getElementById("status");
   var category = document.getElementById("category");
   var watch = document.getElementById("watch");
+  var sort = document.getElementById("sort");
   var reset = document.getElementById("reset");
   var footerDate = document.getElementById("footer-date");
   var snapshotMeta = document.getElementById("snapshot-meta");
@@ -162,6 +164,7 @@
     status.value = state.status;
     category.value = state.category;
     watch.checked = state.watch;
+    sort.value = state.sort;
   }
 
   function filterRows() {
@@ -234,8 +237,21 @@
     "</article>";
   }
 
+  // The sort half of the page: the ranked board is a view over the data, so any
+  // control that reorders it must run inside render(), after filterRows() and
+  // before board.innerHTML. "rank" leaves the board as shipped; the other keys
+  // reorder it in place while each row keeps its model rank badge.
+  function sortRows(filtered) {
+    if (state.sort === "tvl") return filtered.sort(function (a, b) { return b.tvl - a.tvl || a.rank - b.rank; });
+    if (state.sort === "change") return filtered.sort(function (a, b) { return (b.change === null ? -1e9 : b.change) - (a.change === null ? -1e9 : a.change) || a.rank - b.rank; });
+    if (state.sort === "age") return filtered.sort(function (a, b) { return ageYears(b) - ageYears(a) || a.rank - b.rank; });
+    if (state.sort === "name") return filtered.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    return filtered;
+  }
+
   function render() {
     var filtered = filterRows();
+    sortRows(filtered);
     if (!state.selected || !filtered.some(function (row) { return row.slug === state.selected; })) {
       state.selected = filtered.length > 0 ? filtered[0].slug : null;
     }
@@ -274,12 +290,18 @@
     changeFilter(function () { state.watch = value; });
   });
 
+  sort.addEventListener("change", function (event) {
+    var value = event.target.value;
+    changeFilter(function () { state.sort = value; });
+  });
+
   reset.addEventListener("click", function () {
     changeFilter(function () {
       state.q = "";
       state.status = "all";
       state.category = "all";
       state.watch = false;
+      state.sort = "rank";
       applyControls();
     });
   });

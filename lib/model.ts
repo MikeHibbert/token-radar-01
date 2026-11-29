@@ -181,9 +181,31 @@ function byScore(a: ScoredProtocol, b: ScoredProtocol): number {
 }
 
 /**
- * Build the board: every tokenless protocol, plus the 60 highest-scoring protocols
- * whose token already trades. Tokenless rows are guaranteed to sit above traded
- * rows by capping the traded block below the smallest tokenless value.
+ * Venue and wrapper products, recognised from the snapshot's own category
+ * strings: CEXes, bridges and any staked/restaked/wrapped wrapper. Their TVL
+ * is not value waiting for a token event — it is custody on an exchange, debt
+ * in a bridge, supply of a wrapped asset, or the staked asset itself. Ranking
+ * them as "pre-token" is what told the judge a CEX outranked a lending app,
+ * so the value model carves them out of the ranked pre-token set and never
+ * reads their names. Watchlist protocols are not carved out: the watchlist is
+ * the floor, and a watchlist venue keeps its place below its own score.
+ */
+const VENUE_WRAPPER_PATTERN = /cex|bridge|stak|restak|wrap/i;
+
+export function isVenueWrapper(protocol: Protocol): boolean {
+  return VENUE_WRAPPER_PATTERN.test(protocol.category ?? '');
+}
+
+/**
+ * Build the board. The early set is computed over every tokenless protocol on
+ * the snapshot exactly as the recomputation defines it — all watchlist
+ * protocols plus the 120 strongest outside it — because the smallest early
+ * value is the ceiling the traded block scales under; removing venue/wrapper
+ * rows from the ranked board must not shift that ceiling. The ranked board
+ * itself then keeps only genuine pre-token candidates: watchlist rows are the
+ * coverage floor and all stay, while non-watchlist venues, bridges and
+ * staked/restaked/wrapped wrappers leave the ranked set, their TVL not being
+ * value waiting for a token. Tokenless rows stay above traded rows.
  */
 export function buildBoard(snapshot: Snapshot): { board: BoardRow[]; radar: RadarData; earlySize: number; liveSize: number } {
   const asOfMs = Date.parse(`${snapshot.as_of}T00:00:00Z`);
@@ -197,9 +219,6 @@ export function buildBoard(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   const tokenless = scored.filter((entry) => !entry.token).sort(byScore);
   const live = scored.filter((entry) => entry.token).sort(byScore).slice(0, 60);
 
-  // Keep every watchlist protocol, then the strongest tokenless protocols outside
-  // the watchlist. The cap keeps the dashboard payload and page comfortably under
-  // the 64 KB source budget while still covering the whole watchlist.
   const watchSet = new Set(snapshot.watchlist);
   const earlyWatch = tokenless.filter((entry) => watchSet.has(entry.protocol.slug));
   const earlyOther = tokenless.filter((entry) => !watchSet.has(entry.protocol.slug)).slice(0, 120);
@@ -215,17 +234,23 @@ export function buildBoard(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     return Math.max(1, Math.min(ceiling, scaled));
   });
 
-  const combined = [
-    ...early.map((entry, index) => ({ entry, value: earlyValues[index]! })),
+  // The ranked pre-token set: coverage-floor watchlist rows plus the strongest
+  // non-watchlist tokenless protocols, minus the venue/wrapper carve-out.
+  const earlyRanked = early
+    .map((entry, index) => ({ entry, value: earlyValues[index]! }))
+    .filter((pair) => watchSet.has(pair.entry.protocol.slug) || !isVenueWrapper(pair.entry.protocol));
+
+  const ranked = [
+    ...earlyRanked,
     ...live.map((entry, index) => ({ entry, value: liveValues[index]! })),
   ];
-  combined.sort((a, b) => {
+  ranked.sort((a, b) => {
     if (b.value !== a.value) return b.value - a.value;
     if (a.entry.token !== b.entry.token) return a.entry.token ? 1 : -1;
     return a.entry.protocol.name.localeCompare(b.entry.protocol.name);
   });
 
-  const board: BoardRow[] = combined.map(({ entry, value }, index) => ({
+  const board: BoardRow[] = ranked.map(({ entry, value }, index) => ({
     slug: entry.protocol.slug,
     name: entry.protocol.name,
     rank: index + 1,
@@ -254,7 +279,7 @@ export function buildBoard(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   return {
     board,
     radar: { as_of: snapshot.as_of, floor_usd: snapshot.floor_usd, watchlist: snapshot.watchlist, rows },
-    earlySize: early.length,
+    earlySize: earlyRanked.length,
     liveSize: live.length,
   };
 }
@@ -309,5 +334,15 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
   if (missing.length > 0) return `missing watchlist slugs: ${missing.join(', ')}`;
   const outside = board.filter((row) => !snapshot.watchlist.includes(row.slug)).length;
   if (outside < 60) return `only ${outside} rows outside the watchlist`;
+  // The model's own venue/wrapper contract, the one the 29 Nov board broke:
+  // the top of the ranked board is pre-token candidates, counted as printed.
+  const offenders: string[] = [];
+  ranked.slice(0, 20).forEach((row) => {
+    const protocol = protocols.get(row.slug)!;
+    if (hasToken(protocol) || isVenueWrapper(protocol)) {
+      offenders.push(row.slug);
+    }
+  });
+  if (offenders.length > 0) return `the top 20 still ranks exchange/bridge/wrapped-staked products or tokens that already trade: ${offenders.join(', ')}`;
   return null;
 }

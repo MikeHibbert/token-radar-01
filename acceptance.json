@@ -1,0 +1,50 @@
+{
+  "competition": "token-radar-01",
+  "criteria": [
+    {
+      "id": "working-radar",
+      "severity": "show_stopper",
+      "text": "A working radar: the board covers every protocol on the snapshot's watchlist, ranks the pre-token ones by an implied value it states, and the screenshots and the code agree; a screen with no data or code behind it counts for nothing. The watchlist is the floor, never the ceiling, so a board may carry protocols below it.",
+      "command": "node tools/acceptance.mjs working-radar",
+      "expect": {
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "value-model",
+      "severity": "show_stopper",
+      "text": "The value model: the implied value follows from the snapshot's own figures, the protocol's TVL, its seven-day growth and how long it has run with no token, and not from a hardcoded list of names; the board separates protocols whose token already trades from those still to come.",
+      "command": "node tools/acceptance.mjs value-model",
+      "expect": {
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "farm-plans",
+      "severity": "show_stopper",
+      "text": "Farm plans: each protocol's plan gives concrete steps with what they cost and how long they take, not slogans.",
+      "command": "node tools/acceptance.mjs farm-plans",
+      "expect": {
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "dashboard-as-a-page",
+      "severity": "show_stopper",
+      "text": "The dashboard as a page: sortable and filterable, readable at a glance, with a detail view for each protocol.",
+      "command": "node tools/acceptance.mjs dashboard-as-a-page",
+      "expect": {
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "looks-made",
+      "severity": "show_stopper",
+      "text": "It looks made: a chosen palette, consistent spacing, type that reads, not a framework pasted wholesale.",
+      "command": "node tools/acceptance.mjs looks-made",
+      "expect": {
+        "exit_code": 0
+      }
+    }
+  ]
+}

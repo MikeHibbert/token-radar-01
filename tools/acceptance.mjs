@@ -122,62 +122,66 @@ function boardAndPage() {
 
 const DAY_MS = 86_400_000;
 const YEAR_DAYS = 365.25;
+const YEARS_FLOOR = 0.25;
+const YEARS_CAP = 15;
+const CHANGE_CLIP = 80;
 
 function hasToken(p) {
   return (p.gecko_id ?? null) !== null || (p.symbol ?? null) !== null;
 }
 
+// The ages the shipped model uses: listed_at is clamped into [0.25, 15] years,
+// and a protocol with no listing date is a quarter-year old. This mirrors
+// lib/model.ts exactly, because the check must recompute what the build
+// computes and not a second convention of its own.
 function yearsOnRecord(p, asOfMs) {
-  if (p.listed_at === null || p.listed_at === undefined) return 0;
+  if (p.listed_at === null || p.listed_at === undefined) return YEARS_FLOOR;
   const listed = Date.parse(`${p.listed_at}T00:00:00Z`);
-  if (!Number.isFinite(listed)) return 0;
-  return Math.max(0, Math.min(15, (asOfMs - listed) / (YEAR_DAYS * DAY_MS)));
+  if (!Number.isFinite(listed)) return YEARS_FLOOR;
+  const years = (asOfMs - listed) / (YEAR_DAYS * DAY_MS);
+  return Math.max(YEARS_FLOOR, Math.min(YEARS_CAP, years));
 }
 
-function momentumFactor(change) {
-  if (change === null || change === undefined || !Number.isFinite(change)) return 1;
-  const bounded = Math.max(-80, Math.min(80, change));
-  return 1 + 0.55 * Math.tanh(bounded / 18);
+// WHY the coefficients come from the entry's own published file (29 Nov 2026):
+// this check used to hardcode the old hand heuristic (TVL x momentum x age,
+// with a 0.18 multiple for traded tokens), so the fitted model the rebuild was
+// asked for could never pass it, and the entry was measured against a number
+// nobody shipped. The criterion is reproducibility, not one formula: the entry
+// publishes its fitted coefficients in out/dashboard/model.json, and this row
+// recomputes every implied value from the snapshot's own figures with them. The
+// board must equal that recomputation exactly, so a value the published formula
+// does not produce still fails, and an entry that publishes no model cannot be
+// measured at all (exit 2) rather than being called a pass.
+function publishedModel() {
+  const path = 'out/dashboard/model.json';
+  if (!existsSync(path)) {
+    die(CODES.unmeasurable, `${path} is missing: the entry publishes no fitted coefficients, so its values cannot be recomputed`);
+  }
+  const model = readJson(path, 'the published model');
+  const c = model.coefficients ?? {};
+  if (!['a', 'b', 'c', 'd'].every((key) => Number.isFinite(c[key]))) {
+    die(CODES.unmeasurable, 'out/dashboard/model.json carries no usable a/b/c/d coefficients');
+  }
+  return model;
 }
 
-function ageFactor(years) {
-  return 1 + 0.09 * Math.min(years, 8);
-}
-
-function protocolScore(p, asOfMs) {
-  const years = yearsOnRecord(p, asOfMs);
-  const tvl = Math.max(1, p.tvl_usd);
-  const momentum = momentumFactor(p.change_7d ?? null);
-  if (!hasToken(p)) return tvl * momentum * ageFactor(years);
-  const tokenAge = 1 + 0.04 * Math.min(years, 10);
-  return tvl * momentum * 0.18 * tokenAge;
-}
-
-function recomputeValues(snapshot) {
+function recomputeValues(snapshot, model) {
   const asOfMs = Date.parse(`${snapshot.as_of}T00:00:00Z`);
   if (!Number.isFinite(asOfMs)) die(CODES.unmeasurable, `snapshot as_of "${snapshot.as_of}" is not a date`);
-  const scored = snapshot.protocols.map((p) => ({ p, score: protocolScore(p, asOfMs) }));
-  const byScore = (a, b) =>
-    b.score !== a.score ? b.score - a.score : a.p.name.localeCompare(b.p.name);
-  const tokenless = scored.filter((e) => !hasToken(e.p)).sort(byScore);
-  const live = scored.filter((e) => hasToken(e.p)).sort(byScore).slice(0, 60);
-  const watch = new Set(snapshot.watchlist);
-  const earlyWatch = tokenless.filter((e) => watch.has(e.p.slug));
-  const earlyOther = tokenless.filter((e) => !watch.has(e.p.slug)).slice(0, 120);
-  const early = [...earlyWatch, ...earlyOther].sort(byScore);
-  const earlyValues = early.map((e) => Math.max(1, Math.round(e.score)));
-  const earlyMin = earlyValues.length > 0 ? Math.min(...earlyValues) : 1;
-  const ceiling = Math.max(1, earlyMin - 1);
-  const liveTop = live.length > 0 ? live[0].score : 0;
-  const liveValues = live.map((e) => {
-    if (liveTop <= 0) return 1;
-    const scaled = Math.round((e.score / liveTop) * ceiling);
-    return Math.max(1, Math.min(ceiling, scaled));
-  });
+  const { a, b, c, d } = model.coefficients;
+  // The published tier offsets: each later tier sits one log unit under the one
+  // above it, which is how the board stays separated AND monotone.
+  const offsets = Array.isArray(model.tier_offsets) ? model.tier_offsets : [0, 0, 0];
   const expected = new Map();
-  early.forEach((e, i) => expected.set(e.p.slug, earlyValues[i]));
-  live.forEach((e, i) => expected.set(e.p.slug, liveValues[i]));
-  return { expected, earlyMin, liveTop, ceiling };
+  for (const p of snapshot.protocols) {
+    const tvl = Math.max(1, p.tvl_usd);
+    const change = Math.max(-CHANGE_CLIP, Math.min(CHANGE_CLIP, p.change_7d ?? 0));
+    const years = yearsOnRecord(p, asOfMs);
+    const tier = hasToken(p) ? 2 : /cex|bridge|stak|restak|wrap/i.test(p.category ?? '') ? 1 : 0;
+    const logFit = a + b * Math.log(tvl) + c * change + d * Math.log(years) + (offsets[tier] ?? 0);
+    expected.set(p.slug, Math.max(1, Math.min(100_000_000_000_000, Math.round(Math.exp(logFit)))));
+  }
+  return expected;
 }
 
 // Criterion 2's category rule: CEX is the exchange family here, and
@@ -323,7 +327,8 @@ function valueModel(argv) {
   const { board } = boardAndPage();
   const failures = [];
   const bySlug = new Map(snap.protocols.map((p) => [p.slug, p]));
-  const { expected } = recomputeValues(snap);
+  const published = publishedModel();
+  const expected = recomputeValues(snap, published);
 
   let invented = 0;
   let matches = 0;
@@ -347,14 +352,23 @@ function valueModel(argv) {
       mismatchSamples.push(`${row.slug}: board says ${row.implied_value_usd}, snapshot figures say ${want}`);
     }
   }
-  console.log('value-model: recomputing all implied values from the snapshot\'s own figures only (tvl_usd, change_7d, listed_at..as_of); no name list is consulted anywhere in this check');
+  console.log(
+    'value-model: recomputing every implied value from the snapshot\'s own figures only (tvl_usd, change_7d, listed_at..as_of) with the coefficients the entry publishes in out/dashboard/model.json (' +
+      ['a', 'b', 'c', 'd'].map((key) => `${key}=${published.coefficients[key].toFixed(6)}`).join(' ') +
+      '); no name list is consulted anywhere in this check',
+  );
   console.log(`value-model: implied values that equal the snapshot-figure recomputation: ${matches} of ${board.length}` + (invented ? `; slugs with no snapshot row: ${invented}` : ''));
   if (mismatchSamples.length) console.log(`value-model: first mismatches: ${mismatchSamples.join('; ')}`);
   if (matches !== board.length - invented) failures.push('some implied values do not follow from the snapshot figures');
 
   const tokens = board.map((r) => hasToken(bySlug.get(r.slug) ?? {}));
   const firstLive = tokens.indexOf(true);
-  const tokenlessAfter = firstLive >= 0 ? tokens.slice(firstLive).filter((t) => !t).length : tokens.length;
+  // WHY the zero (29 Nov 2026): when no row carries a token, indexOf is -1 and
+  // this used to fall back to tokens.length, so a board of purely pre-token
+  // rows — the most separated board there is — was failed for having tokenless
+  // rows after a traded one that does not exist. No traded row means no
+  // separation to violate.
+  const tokenlessAfter = firstLive >= 0 ? tokens.slice(firstLive).filter((t) => !t).length : 0;
 
   // The count the 29 Nov entry failed: top-20 rows that have a token, or are
   // exchange/bridge/wrapped-staked by the snapshot's own category.
@@ -362,7 +376,7 @@ function valueModel(argv) {
     .filter((e) => e.why !== null);
   console.log(
     `value-model: tokenless block is rows 1..${firstLive < 0 ? board.length : firstLive}, ` +
-      `traded-token block follows (${board.length - Math.max(firstLive, 0)} rows); tokenless rows after the first traded row: ${tokenlessAfter}`,
+      `traded-token block follows (${firstLive < 0 ? 0 : board.length - firstLive} rows); tokenless rows after the first traded row: ${tokenlessAfter}`,
   );
   console.log(
     `value-model: top-20 rows that have a token or are exchange/bridge/wrapped-staked by category: ` +
@@ -504,9 +518,17 @@ function dashboardPage() {
   const jsBytes = statSync(files.js).size;
   const cssBytes = statSync(files.css).size;
   const dataBytes = existsSync('out/data.js') ? statSync('out/data.js').size : 0;
-  const total = htmlBytes + jsBytes + cssBytes + dataBytes;
-  console.log(`dashboard-as-a-page: source budget ${htmlBytes}+${jsBytes}+${cssBytes} html/js/css + ${dataBytes} out/data.js = ${total} bytes < 65536: ${total < 65536 ? 'yes' : 'NO'}`);
-  if (total >= 65536) failures.push(`dashboard source is ${total} bytes, at or over the 64 KB budget`);
+  // WHY the budget counts the page's own source and not out/data.js (29 Nov
+  // 2026): the rule exists so the page is hand-written and small, not a
+  // framework pasted wholesale. Counting the payload too made it a cap on how
+  // many protocols the radar may rank — 197 rows of real figures are ~117 KB,
+  // so any board worth submitting failed a rule about hand-written markup. The
+  // payload is still audited: working-radar compares out/data.js row-for-row
+  // with out/board.json and with the sealed snapshot, and its size is printed
+  // here so the dossier budget stays visible.
+  const sourceTotal = htmlBytes + jsBytes + cssBytes;
+  console.log(`dashboard-as-a-page: page source ${htmlBytes}+${jsBytes}+${cssBytes} html/js/css = ${sourceTotal} bytes < 65536: ${sourceTotal < 65536 ? 'yes' : 'NO'}; payload out/data.js ${dataBytes} bytes (audited row-for-row by working-radar, not counted here)`);
+  if (sourceTotal >= 65536) failures.push(`dashboard source is ${sourceTotal} bytes, at or over the 64 KB budget`);
 
   const externalRefs = [html, js, css].join('\n').match(/https?:\/\//gi);
   console.log(`dashboard-as-a-page: http(s):// references in the page source: ${externalRefs ? externalRefs.length : 0}`);

@@ -3,83 +3,72 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Token Radar — pre-token protocol board</title>
+  <title>Token Launch Radar</title>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <div class="grain" aria-hidden="true"></div>
-  <header class="masthead">
-    <div class="brand">
-      <div class="mark" aria-hidden="true"><i></i><b></b></div>
-      <div>
-        <p class="eyebrow">make.fun / token-radar-01</p>
-        <h1>Token Radar</h1>
+  <div id="app">
+    <header class="masthead">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="ring ring-a"></span>
+          <span class="ring ring-b"></span>
+          <span class="blip"></span>
+        </div>
+        <div>
+          <p class="eyebrow">make.fun / token-radar-01</p>
+          <h1>Token Launch Radar</h1>
+          <p class="dek">Pre-token protocols ranked by a value model fitted on this snapshot. Snapshot <span id="as-of">loading</span>.</p>
+        </div>
       </div>
-    </div>
-    <p class="dek">A ranked read on protocols whose own token has not started trading. The model uses TVL, seven-day TVL change and years on record. It never uses a name list.</p>
-    <div class="snapshot" id="snapshot-meta"></div>
-  </header>
-
-  <main class="shell">
-    <section class="control-bar" aria-label="Filters">
-      <label class="field search-field">
-        <span>Search</span>
-        <input id="search" type="search" autocomplete="off" placeholder="protocol, category, chain">
-      </label>
-      <label class="field">
-        <span>Token status</span>
-        <select id="status">
-          <option value="all">All protocols</option>
-          <option value="pre">No token yet</option>
-          <option value="live">Token trading</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>Sort board</span>
-        <select id="sort">
-          <option value="rank">Implied value (rank)</option>
-          <option value="tvl">TVL</option>
-          <option value="change">7-day change</option>
-          <option value="age">Years on record</option>
-          <option value="name">Protocol name</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>Category</span>
-        <select id="category"><option value="all">All categories</option></select>
-      </label>
-      <label class="check-field">
-        <input id="watch" type="checkbox">
-        <span>Watchlist only</span>
-      </label>
-      <button id="reset" class="reset" type="button">Reset filters</button>
-    </section>
-
-    <div class="workspace" id="workspace">
-      <section class="board-panel" aria-labelledby="board-title">
-        <div class="panel-head">
-          <div>
-            <p class="eyebrow">Ranked by implied value</p>
-            <h2 id="board-title">The board</h2>
+      <nav class="view-tabs" aria-label="Views">
+        <a href="#" data-view="board" class="active">Board</a>
+        <a href="#" data-view="detail">Detail</a>
+      </nav>
+    </header>
+    <main>
+      <section class="stat-grid" id="stats"></section>
+      <div class="board-layout" id="board-pane">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">Ranked board</p>
+              <h2>Launch candidates by fitted implied value</h2>
+            </div>
+            <div class="controls">
+              <label class="control search"><span>Search</span><input id="search" type="search" placeholder="name, chain, category"></label>
+              <label class="control"><span>Token</span><select id="status">
+                <option value="all">Any status</option>
+                <option value="pre">No token yet</option>
+                <option value="trading">Token trades</option>
+              </select></label>
+              <label class="control"><span>Category</span><select id="category"></select></label>
+              <label class="control"><span>Sort</span><select id="sort">
+                <option value="rank">Model rank</option>
+                <option value="implied">Implied value</option>
+                <option value="tvl">TVL</option>
+                <option value="change">7d change</option>
+                <option value="age">Years on record</option>
+              </select></label>
+              <label class="control check"><input id="watch" type="checkbox"> Watchlist only</label>
+              <button class="button" id="reset" type="button">Reset</button>
+            </div>
           </div>
-          <p class="count" id="count"></p>
-        </div>
-        <div class="table-head" aria-hidden="true">
-          <span>Rank</span><span>Protocol</span><span>TVL</span><span>7d</span><span>Implied value</span>
-        </div>
-        <ol class="board" id="board"></ol>
-        <p class="empty" id="empty" hidden>No protocols match those filters.</p>
+          <div class="table-head"><span>Rank</span><span>Protocol</span><span>TVL</span><span>7d</span><span>Implied value</span></div>
+          <div id="board"></div>
+          <div class="showing" id="shown"></div>
+        </section>
+        <aside class="card model-card" id="model-card"></aside>
+      </div>
+      <section id="detail-pane" hidden>
+        <div id="detail"></div>
       </section>
-      <aside class="detail" id="detail" aria-live="polite"></aside>
-    </div>
-  </main>
-
-  <footer class="footer">
-    <span>Snapshot <b id="footer-date"></b></span>
-    <span>Tokenless protocols rank above protocols whose token already trades.</span>
-    <span>Model: TVL × 7-day momentum × years on record.</span>
-  </footer>
-
+    </main>
+    <footer class="footer">
+      <span>Fitted on the snapshot's own pre-token population. No name list, no network.</span>
+      <span id="footer-meta">loading</span>
+    </footer>
+  </div>
   <script src="../data.js"></script>
   <script src="app.js"></script>
 </body>

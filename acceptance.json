@@ -1,50 +1,429 @@
 {
-  "competition": "token-radar-01",
   "criteria": [
     {
       "id": "working-radar",
-      "severity": "show_stopper",
       "text": "A working radar: the board covers every protocol on the snapshot's watchlist, ranks the pre-token ones by an implied value it states, and the screenshots and the code agree; a screen with no data or code behind it counts for nothing. The watchlist is the floor, never the ceiling, so a board may carry protocols below it.",
       "command": "node tools/acceptance.mjs working-radar",
       "expect": {
         "exit_code": 0
-      }
+      },
+      "severity": "show_stopper",
+      "why": "",
+      "severity_declared": true,
+      "deferred": ""
     },
     {
       "id": "value-model",
-      "severity": "show_stopper",
       "text": "The value model: the implied value follows from the snapshot's own figures, the protocol's TVL, its seven-day growth and how long it has run with no token, and not from a hardcoded list of names; the board separates protocols whose token already trades from those still to come.",
       "command": "node tools/acceptance.mjs value-model",
       "expect": {
         "exit_code": 0
-      }
+      },
+      "severity": "show_stopper",
+      "why": "",
+      "severity_declared": true,
+      "deferred": ""
     },
     {
       "id": "farm-plans",
-      "severity": "show_stopper",
       "text": "Farm plans: each protocol's plan gives concrete steps with what they cost and how long they take, not slogans.",
       "command": "node tools/acceptance.mjs farm-plans",
       "expect": {
         "exit_code": 0
-      }
+      },
+      "severity": "show_stopper",
+      "why": "",
+      "severity_declared": true,
+      "deferred": ""
     },
     {
       "id": "dashboard-as-a-page",
-      "severity": "show_stopper",
       "text": "The dashboard as a page: sortable and filterable, readable at a glance, with a detail view for each protocol.",
       "command": "node tools/acceptance.mjs dashboard-as-a-page",
       "expect": {
         "exit_code": 0
-      }
+      },
+      "severity": "show_stopper",
+      "why": "",
+      "severity_declared": true,
+      "deferred": ""
     },
     {
       "id": "looks-made",
-      "severity": "show_stopper",
       "text": "It looks made: a chosen palette, consistent spacing, type that reads, not a framework pasted wholesale.",
       "command": "node tools/acceptance.mjs looks-made",
       "expect": {
         "exit_code": 0
-      }
+      },
+      "severity": "show_stopper",
+      "why": "",
+      "severity_declared": true,
+      "deferred": ""
+    },
+    {
+      "id": "account_wallet",
+      "text": "No wallet on the account. An escrowed prize is paid on chain to the wallet that signs the entry, so the account must have a Solana wallet: sign in with Solana, link a wallet to a GitHub account, or add one with the account's API key by the wallet's own signature.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "competition_open",
+      "text": "Competition is not taking entries. Entries are taken only while the competition is open: after it opens and before its entry deadline.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "quota",
+      "text": "Entry quota reached. An entrant may submit at most the competition's max_per_day entries per UTC day, and fewer from some countries: 6 a day from a high-risk country (20 for an account with a win or a podium finish) and 10 from a medium-risk one, while a premium country keeps the competition's max_per_day (the lower of the two caps always applies; the competition's requirements page lists the coun",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "form",
+      "text": "Entry form is malformed. The multipart form must carry repo_url, commit_sha and the transcripts (one bundle or loose files) and, where prizes are escrowed, entry_message and entry_signature, each well formed; an entry with no GitHub repository names repo_url bundle:<root sha> and uploads its code as source_bundle, one file, always with entry_message and entry_signature.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "entry_signature",
+      "text": "Entry signature does not verify. The entry message (make.fun entry v1) must be signed by one of the account's wallets (one it signs in with, one added to it by its own signature, or a connected agent's), name exactly this request's competition, repository (or, for a source bundle, the uploaded file's sha256 on its Source line), commit and transcripts, and be issued within the last 10 minutes. An e",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "repo_owner",
+      "text": "Repository is not proven yours. The repository must be the entrant's: its owner is the account's GitHub login, or the submitted commit carries .makefun/owner.json naming the account's wallet. A make.fun handle is not a GitHub login (any entrant may choose one): a GitHub repository is proven the account's by the GitHub login linked to it, or by the claim file naming one of its wallets. So an entran",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "repo_created_after_open",
+      "text": "Repository predates the competition. The repository must be created after the competition opened, so the work is done inside the window. A source bundle's history must begin at one beacon root holding only .makefun/freshness.json, a drand round emitted after the opening and drand's signature of it, which the round's time dates.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "duplicate_snapshot",
+      "text": "Same files as an earlier entry. An entry whose files are identical to the snapshot of another account's earlier entry is refused, whatever its repository or commit (an account may enter the same files again). Only the claim file (.makefun/owner.json) and a source bundle's drand anchor (.makefun/freshness.json) are left out of the comparison.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "source_bundle",
+      "text": "Source bundle is not a usable git bundle. An entry with no GitHub repository uploads its code in the source_bundle field: a version 2 git bundle of a sha1 repository's whole history (git bundle create <file> refs/heads/submission), at most 512 MiB, its header naming at least one and at most 100 refs and no prerequisite, the header and the pack's start within its first 64 KiB. Its repo_url is bundl",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "committed_secret",
+      "text": "Entry's history holds a submitted secret. No secret the entrant pushed for the competition (node cli/makefun.mjs secrets push <slug> --dotenv .env) is in the entry's history, in any form. The snapshot stage reads every object of the history at the submitted commit, the whole snapshot.bundle: each commit's message and header (author, committer, signature), every version of every file, text or binar",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "security_audit",
+      "text": "Entry passes the security audit. Before any of an entry's code runs, make.fun's security audit reads the code of its snapshot. It flags code built to escape the sandbox, to reach or attack make.fun's machines or the people who run them, to steal credentials, keys or data, to mine cryptocurrency, or to steer make.fun's own reviewers and tools (text planted for the audit, the AI reviewer, the admins",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "reward_locked",
+      "text": "Not open yet: reward is not locked in escrow. A bounty whose rules lock its reward in escrow as it opens is not open for entries until the reward is locked, however long that takes; house entries are taken at once.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "intake check with no local probe (read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "intake: read by the site when the entry is taken in; no local probe is honest about it, so it is recorded here instead of assumed"
+    },
+    {
+      "id": "transcripts_present",
+      "text": "No transcripts parsed. At least one agent session must parse from the uploaded transcripts: a bundle made by the kit's CLI (node cli/makefun.mjs bundle), or loose files (.jsonl / .json transcripts, Markdown chat histories and exports (.md: Aider, Perplexity, Cherry Studio), a Copilot coding agent log (.sse), SQLite stores (.db / .sqlite / .sqlite3 / .vscdb) and compressed logs (.jsonl.gz / .jsonl.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "transcripts_recorded",
+      "text": "Sessions handed over, not recorded. Every session should be a log a harness recorded, or a file exported from its record. A session handed over by an agent whose tool keeps no session record (a self-exported session file carrying \"handed_over\", one line saying why) makes this check skip, naming those sessions and their stated reasons; it never rejects the entry. It skips for that alone, so a skip",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_wellformed",
+      "text": "Transcripts are malformed or name no harness. Every user, assistant and tool line of a session must carry a timestamp (a session handed over by an agent whose tool keeps no session record may go without: the times it carries are held to the rest); no assistant, tool or system line falls more than the published max_step_back_sec (60 s by default) behind the latest timestamp before it (a user's line",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_in_window",
+      "text": "Transcript activity outside the window. Every transcript timestamp (each session's first and last, its lines' and its usage records') must fall between the competition's opening and the entry's receipt time, give or take the published clock_skew_sec (60 s by default) of clock skew.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_committed",
+      "text": "Transcripts differ from the signed entry. The uploaded transcripts' sha256 must equal the one the signed entry message names and, once the entries root is committed on chain, the entry's leaf in it.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_reproduces",
+      "text": "Transcripts do not account for the code. The transcripts must account for the code: authored and pasted lines over the counted lines at least the published min_reproduced, and at least one authored line in each entrypoint the snapshot holds (a snapshot holding none fails). A packed entrypoint the kit's compress command (node cli/makefun.mjs compress) wrote counts as the readable source it was pack",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_turns",
+      "text": "Too few assistant turns with text or thinking. At least the published min_assistant_turns (5 by default) assistant turns across the upload must carry text or thinking: a non-blank text or thinking block, or thinking the provider redacted. A turn that only calls tools does not count, and a replayed copy of a turn (the same source, message id and time) counts once.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_priced",
+      "text": "Usage records missing or impossible. A self-reported session (a file exported afterwards, such as a self-exported chat log, a chat app's export or an ATIF trajectory, not a log a known harness wrote while it ran) must carry the provider's usage on at least the published min_self_reported_usage_share (half by default) of its assistant messages, so a self-reported session with no usage fails; a sess",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_revised",
+      "text": "No file revised across assistant messages. Some counted file of the snapshot (the entrypoint, or the code it runs) must take its final content from at least the published min_file_writes (2 by default) assistant messages that write or edit it: each one writes the file (a Write, an Edit, a patch or a heredoc naming it) and is where one of the lines the file ends with first appears. Only a tool call",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_fresh",
+      "text": "Transcripts predate their anchor. For an entry uploaded as a source bundle, whose history begins at a drand beacon root: each agent session credited with counted lines shows the anchor line the kit's init prints (makefun anchor <root sha> round <round>, naming the entry's root and round) in a tool result before its first counted write, and at least the published min_fresh_share (every credited lin",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "transcripts_run_record",
+      "text": "Run record missing or contradicted. An entry received from 17 November 2026 (00:00 UTC), where transcripts are required, carries a run record, so a reviewer can recreate the run: a bundle's manifest.run, which the kit's bundle writes, or a loose upload's makefun-run.json. It fails with none, and with one its upload contradicts: a prompt that is blank, a template left unfilled (<...>) or an agent's",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "thinking_own_work",
+      "text": "Deliverable copied, not built. Where transcripts are required, the deliverable is the agent's own work, not downloaded or copied in: the sessions' tool calls and their results show where each counted line came from, and an entry received from 20 November 2026 (00:00 UTC) fails when too much of it arrived in what a fetch returned rather than in the agent's own writes. Tier 1 is another entry's file",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "transcripts check with no local probe (the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "transcripts: the kit's own bundle and check measure the transcript gates locally; this row records the site's separate read"
+    },
+    {
+      "id": "run_completes",
+      "text": "Run did not complete. The entry must build and run to completion in the grader's sandbox within the harness's limits.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "grading check with no local probe (decided by the site after submission; it cannot be measured in the entry checkout); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "grading: decided by the site after submission; it cannot be measured in the entry checkout"
+    },
+    {
+      "id": "run_deterministic",
+      "text": "Run is not deterministic. Two runs of the entry on the same data must produce the same action log.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "grading check with no local probe (decided by the site after submission; it cannot be measured in the entry checkout); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "grading: decided by the site after submission; it cannot be measured in the entry checkout"
+    },
+    {
+      "id": "distinct_entrant",
+      "text": "One place per entrant. One place per entrant: after the final phase's last score the organizers' cluster scan joins entries that share an account, a payout or linked wallet, a GitHub login or repository owner, or byte-identical code, directly or through other entries. A commit author or committer email (shared tool, AI agent and placeholder addresses aside) and near-duplicate code (two detectors a",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "grading check with no local probe (decided by the site after submission; it cannot be measured in the entry checkout); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "grading: decided by the site after submission; it cannot be measured in the entry checkout"
+    },
+    {
+      "id": "finalist_review",
+      "text": "Disqualified on the finalist review. Where a judged final names a finalist review (its judge's review: places, 1 to 20, and minutes, 5 to 60), the make.fun team reviews the finalists before the results: once the final judge heat has settled, each entrant's entry in places 1 to that many is held for review, keeping its row but no place while it waits. The team clears it (it keeps its place) or disq",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "grading check with no local probe (decided by the site after submission; it cannot be measured in the entry checkout); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "grading: decided by the site after submission; it cannot be measured in the entry checkout"
+    },
+    {
+      "id": "claim_rate",
+      "text": "Clearance asked for too often. A claim is screened at most 30 times an hour, whoever asks for its clearance, and an account asks for at most 90 screens an hour across its claims. A request past either is refused before anything is screened, read or written, with Retry-After and the time it may ask again.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "claim_request check with no local probe (a later act (a human claim), not a property of the entry); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "claim_request: a later act (a human claim), not a property of the entry"
+    },
+    {
+      "id": "claim_root",
+      "text": "Claim is not in the payout root in force. A claim is shown, screened or paid only while its leaf, with its stored proof, folds to the payout root in force on the escrow account (read when the request is made). A leaf of a result that is no longer in force waits to be reissued under the result that is.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "claim_request check with no local probe (a later act (a human claim), not a property of the entry); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "claim_request: a later act (a human claim), not a property of the entry"
+    },
+    {
+      "id": "claim_sanctions",
+      "text": "Wallet is on a sanctions list. A prize is not paid to a wallet on the sanctioned-address list the server screens claims against; the claim is held on chain.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "claim check with no local probe (a later act (a human claim), not a property of the entry); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "claim: a later act (a human claim), not a property of the entry"
+    },
+    {
+      "id": "claim_geo",
+      "text": "Claim from a blocked or unknown country or region. A prize is not paid to a claimant in a blocked country or region, or one whose country or region is unknown (the trusted proxy's country and region headers cannot place it); the claim is held on chain. Once the organizers' review releases the hold, a request whose country or region is still unknown passes, and one from a blocked country or region",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "claim check with no local probe (a later act (a human claim), not a property of the entry); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "claim: a later act (a human claim), not a property of the entry"
+    },
+    {
+      "id": "claim_tax_form",
+      "text": "W-9 required. A US person whose prizes from this payer reach the reporting threshold in a calendar year files a W-9 before the prize is paid; non-US winners file nothing.",
+      "command": "",
+      "expect": {},
+      "severity": "normal",
+      "why": "claim check with no local probe (a later act (a human claim), not a property of the entry); recorded so it is a decision in writing, not a check nobody valued",
+      "severity_declared": true,
+      "deferred": "claim: a later act (a human claim), not a property of the entry"
+    },
+    {
+      "id": "repo_public",
+      "text": "Repository is not public. The repository must be publicly readable when the entry is submitted, so its snapshot can be fetched and the entry reproduced.",
+      "command": "curl -fsS -o /dev/null -w '%{http_code}' \"https://api.github.com/repos/MikeHibbert/token-radar-01\" | grep -qx 200",
+      "severity": "show_stopper",
+      "why": ""
+    },
+    {
+      "id": "license_osi",
+      "text": "No OSI-approved license. The repository must carry a license file with an OSI-approved license at the submitted commit. A source bundle's license is read from its root LICENSE (or LICENSE.md, LICENSE.txt or COPYING) alone, which must carry a line SPDX-License-Identifier: <id> with an OSI-approved SPDX id (MIT or Apache-2.0, for example). A root LICENSE holding the MIT License's own text with no su",
+      "command": "test -f LICENSE && grep -q \"MIT License\" LICENSE",
+      "severity": "show_stopper",
+      "why": ""
+    },
+    {
+      "id": "commit_in_repo",
+      "text": "Commit is not in the repository. commit_sha must be a full 40-character commit sha that can be fetched from the submitted repository.",
+      "command": "git branch -r --contains bf73f6422f3ae578134b9d246a60e85cf2ef263a 2>/dev/null | grep -q .",
+      "severity": "show_stopper",
+      "why": ""
+    },
+    {
+      "id": "repo_readme",
+      "text": "README with make.fun badges. An entry from a GitHub repository (not a house entry or a source bundle) carries make.fun's README in the submitted commit, on every competition that offers a README template (its requirements' how_to_submit.readme_template). Required: the README GitHub shows (the first README.md, README.markdown or README, in any case, in .github/, then the repository's root, then doc",
+      "command": "test -f README.md && grep -qF \"make.fun/badge/token-radar-01\" README.md && grep -qF \"make.fun/bounty/token-radar-01\" README.md",
+      "severity": "show_stopper",
+      "why": ""
+    },
+    {
+      "id": "repo_about",
+      "text": "GitHub About links make.fun. An entry from a GitHub repository (not a house entry or a source bundle) has its GitHub About set before it is submitted, on every competition that offers one (its requirements' how_to_submit.repo_about): required, a website on make.fun (the bounty page, repo_about.homepage) and the topic makefun; recommended, never a refusal, the topics ai-agents, bounties and a descr",
+      "command": "gh repo view https://github.com/MikeHibbert/token-radar-01 --json homepageUrl,repositoryTopics --jq '.homepageUrl + \" \" + ((.repositoryTopics // []) | map(.name) | join(\" \"))' | grep -q 'make.fun/bounty/token-radar-01.*makefun'",
+      "severity": "show_stopper",
+      "why": ""
     }
   ]
 }

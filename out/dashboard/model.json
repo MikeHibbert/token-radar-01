@@ -1,0 +1,174 @@
+{
+  "as_of": "2026-11-14",
+  "formula": "implied = exp(a + b*ln(tvl_usd) + c*change_7d + d*ln(years_since_listed))",
+  "target": "peer-implied mcap/TVL multiple by category, winsorized at p95 and shrunk k=3 toward the global median",
+  "n": 197,
+  "coefficients": {
+    "a": -1.8864282942080237,
+    "b": 1.0414466363759256,
+    "c": 0.00017148077971413959,
+    "d": -0.19176960038672092
+  },
+  "r2": 0.7710256801115084,
+  "rmse_log": 0.7407126289335368,
+  "residual": {
+    "min": -1.0679603069512815,
+    "p05": -0.832956826995698,
+    "median": -0.2369201677056072,
+    "p95": 1.1753195654954727,
+    "max": 2.5487841807863525
+  },
+  "shrinkage": 3,
+  "winsor_cap": 12.16023467146475,
+  "global_multiple": 0.21380325885644053,
+  "category_multiples": {
+    "AI Agents": {
+      "n": 2,
+      "multiple": 0.3701511889636187
+    },
+    "Basis Trading": {
+      "n": 7,
+      "multiple": 0.5222337515706451
+    },
+    "Bridge": {
+      "n": 6,
+      "multiple": 0.4424216693550857
+    },
+    "Canonical Bridge": {
+      "n": 8,
+      "multiple": 0.6011409179185225
+    },
+    "CDP": {
+      "n": 3,
+      "multiple": 0.19125228493743096
+    },
+    "CEX": {
+      "n": 9,
+      "multiple": 0.10957384574449325
+    },
+    "Chain": {
+      "n": 1,
+      "multiple": 0.9169632254179547
+    },
+    "Collateral Management": {
+      "n": 1,
+      "multiple": 3.200411112008518
+    },
+    "Cross Chain Bridge": {
+      "n": 4,
+      "multiple": 0.789036665218463
+    },
+    "Decentralized AI": {
+      "n": 1,
+      "multiple": 0.6754632277174305
+    },
+    "Derivatives": {
+      "n": 2,
+      "multiple": 0.9930256599223096
+    },
+    "Dexs": {
+      "n": 11,
+      "multiple": 0.31487086434174777
+    },
+    "DOR": {
+      "n": 1,
+      "multiple": 0.18279373070998636
+    },
+    "Dual-Token Stablecoin": {
+      "n": 1,
+      "multiple": 0.16825622515607938
+    },
+    "Indexes": {
+      "n": 3,
+      "multiple": 0.1807405812209971
+    },
+    "Launchpad": {
+      "n": 1,
+      "multiple": 0.19299810689832542
+    },
+    "Lending": {
+      "n": 15,
+      "multiple": 0.14596275616815182
+    },
+    "Leveraged Farming": {
+      "n": 1,
+      "multiple": 0.203465604187743
+    },
+    "Liquid Restaking": {
+      "n": 2,
+      "multiple": 0.20138613068377426
+    },
+    "Liquid Staking": {
+      "n": 9,
+      "multiple": 0.08389530023845676
+    },
+    "Liquidity Manager": {
+      "n": 1,
+      "multiple": 0.16411398304219366
+    },
+    "NFT Marketplace": {
+      "n": 1,
+      "multiple": 0.6607808784073613
+    },
+    "Onchain Capital Allocator": {
+      "n": 2,
+      "multiple": 0.1332776437354935
+    },
+    "Options": {
+      "n": 1,
+      "multiple": 0.538979020577711
+    },
+    "Payments": {
+      "n": 2,
+      "multiple": 0.20079856537926669
+    },
+    "Prediction Market": {
+      "n": 1,
+      "multiple": 3.200411112008518
+    },
+    "Privacy": {
+      "n": 3,
+      "multiple": 0.5914662737617522
+    },
+    "Restaking": {
+      "n": 2,
+      "multiple": 0.13813770844606263
+    },
+    "Risk Curators": {
+      "n": 1,
+      "multiple": 0.9040336357521362
+    },
+    "RWA": {
+      "n": 9,
+      "multiple": 0.2595358483801454
+    },
+    "Staking Pool": {
+      "n": 2,
+      "multiple": 0.12898513370060213
+    },
+    "Token Locker": {
+      "n": 2,
+      "multiple": 2.57336709647024
+    },
+    "Yield": {
+      "n": 9,
+      "multiple": 0.1970116826154642
+    },
+    "Yield Aggregator": {
+      "n": 4,
+      "multiple": 0.17789250656239133
+    }
+  },
+  "mean_change": -1.9663563451776662,
+  "mean_log_years": -0.08600322407945046,
+  "tier_offsets": [
+    0,
+    -4.797885927649233,
+    0
+  ],
+  "ranked": 197,
+  "watchlist": 40,
+  "watchlist_covered": 40,
+  "outside_watchlist": 157,
+  "tokenless_share": 1
+}

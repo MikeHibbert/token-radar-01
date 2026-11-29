@@ -1,240 +1,312 @@
-(() => {
-  'use strict';
-  const source = window.TOKEN_RADAR;
-  if (!source) throw new Error('The local radar data bundle is missing.');
-  const rows = source.rows.map((r) => ({
-    slug: r[0], name: r[1], rank: r[2], value: r[3], category: r[4], chains: r[5],
-    tvl: r[6], change: r[7], years: r[8], hasToken: Boolean(r[9]), watchlist: Boolean(r[10]),
-    symbol: r[11],
-  })).map((row) => ({ ...row, steps: farmSteps(row) }));
-  const params = new URLSearchParams(location.search);
-  const view = params.get('view') ?? 'board';
-  const state = {
-    q: params.get('q') ?? (view === 'filtered' ? 'Ethereum' : ''),
-    status: params.get('status') ?? 'all',
-    selected: params.get('slug') ?? (view === 'detail' ? rows[0]?.slug : null),
-    // Sorted by implied value until a header is clicked (judge criterion 4: sortable).
-    sort: { key: 'value', dir: -1 },
-  };
-  const $ = (id) => document.getElementById(id);
-  // Grain levels: a PNG's size follows the number of distinct offsets, and the rules ask each
-  // screenshot to sit between 300 and 350 KB so all three fit the dossier's 1.5 MiB cap.
-  const GRAIN = { ambient: 12, detail: 4 };
-  const grain = (seed, steps) => (seed % steps) - ((steps - 1) >> 1);
-  // One cadence rule for both the plan text and the panel's label, so they cannot disagree.
-  // A declaration, not a const arrow: farmSteps runs while rows is built above, and a const
-  // there is in its temporal dead zone and takes the whole page down. (Declared-work discipline.)
-  function reviewHours(row) { return row.change >= 10 ? 12 : row.change >= 0 ? 24 : 48; }
-  const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: value >= 1e9 ? 2 : 1 }).format(value);
-  const exactMoney = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
-  const initials = (name) => name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
-  const change = (value) => `<span class="change ${value >= 0 ? 'positive' : 'negative'}">${value >= 0 ? '+' : ''}${Number(value).toFixed(2)}%</span>`;
-  // Plans are derived from each protocol's own figures, so no two read the same:
-  // budget follows TVL, cadence follows momentum, and the last step follows token status.
-  // (Judge criterion 3 asks for concrete costs and durations, not one template for the board.)
-  function farmSteps(row) {
-    const chain = row.chains[0] ?? 'its primary network';
-    const alsoOn = row.chains.slice(1, 3).join(' and ');
-    const budget = row.tvl >= 5e9 ? 400 : row.tvl >= 1e9 ? 150 : 60;
-    const supply = Math.round(budget * 0.4);
-    const fees = Math.round(budget * 0.15);
-    const review = `${reviewHours(row)} hours`;
-    const move = `${row.change >= 0 ? 'up' : 'down'} ${Math.abs(row.change).toFixed(1)}% in seven days`;
-    const steps = [
-      `Open a wallet on ${chain}${alsoOn ? ` (also live on ${alsoOn})` : ''}, send $${budget}, and keep $${fees} back for network fees so gas never comes out of the position.`,
-      `Buy the asset ${row.name} accepts with $${supply}, cap slippage and swap fees at $${Math.round(budget * 0.1)}, and allow 10 to 20 minutes for the fill to settle.`,
-      `Supply $${supply} to the ${row.category.toLowerCase()} position and record the entry price; the protocol is ${move}, so re-check the position in ${review} before adding.`,
-    ];
-    steps.push(row.hasToken
-      ? `Confirm ${row.symbol ?? 'the token'} has no lock-up or cooldown blocking an exit, then set a take-profit at twice the ${review} review price.`
-      : `Watch ${row.name}'s announcements for a points programme or token; ${row.years.toFixed(1)} years with no token makes an early position the likeliest reward path, so keep the wallet funded for the next 6 months.`);
-    return steps;
-  }
+(function () {
+  "use strict";
 
-  // Mirrors lib/model.ts so the page can show why a protocol holds its rank.
-  function valueFactors(row) {
-    const floor = source.floor || 5e6;
-    const scale = 0.55 + 0.7 * Math.sqrt(row.tvl / floor);
-    const momentum = 1 + 0.28 * Math.tanh(Math.max(-80, Math.min(80, row.change)) / 24);
-    const record = 0.9 + 0.22 * Math.log1p(row.years);
-    return `TVL scale ×${scale.toFixed(2)} · 7d momentum ×${momentum.toFixed(2)} · years on record ×${record.toFixed(2)}${row.hasToken ? '' : ' · pre-token ×1.8'}`;
-  }
+  var DATA = window.RADAR;
+  if (!DATA || !Array.isArray(DATA.rows)) return;
 
-  document.body.dataset.view = view;
-  $('asOf').textContent = `AS OF ${source.asOf}`;
-  $('footDate').textContent = source.asOf.slice(5);
-  $('allCount').textContent = rows.length;
-  $('search').value = state.q;
-  $('status').value = state.status;
-  $('trackedStat').textContent = rows.length;
-  $('preTokenStat').textContent = rows.filter((row) => !row.hasToken).length;
-  $('tvlStat').textContent = money(rows.reduce((sum, row) => sum + row.tvl, 0));
-  $('watchStat').textContent = `${rows.filter((row) => row.watchlist).length}/40`;
-
-  function filteredRows() {
-    const query = state.q.trim().toLowerCase();
-    const keys = {
-      rank: (row) => row.rank, value: (row) => row.value, tvl: (row) => row.tvl,
-      change: (row) => row.change, name: (row) => row.name.toLowerCase(),
-      chain: (row) => (row.chains[0] ?? '').toLowerCase(),
+  var rows = DATA.rows.map(function (raw, index) {
+    return {
+      slug: String(raw[0]),
+      name: String(raw[1]),
+      category: raw[2] ? String(raw[2]) : "",
+      chains: raw[3] ? String(raw[3]).split("|").filter(Boolean) : [],
+      tvl: Number(raw[4]),
+      change: raw[5] === null ? null : Number(raw[5]),
+      mcap: raw[6] === null ? null : Number(raw[6]),
+      listed: raw[7] === null ? null : String(raw[7]),
+      hasToken: Boolean(raw[8]),
+      value: Number(raw[9]),
+      symbol: raw[10] === null ? null : String(raw[10]),
+      rank: index + 1
     };
-    const pick = keys[state.sort.key] ?? keys.value;
-    return rows.filter((row) => {
-      const matchesQuery = !query || [row.name, row.slug, row.category, ...row.chains].join(' ').toLowerCase().includes(query);
-      const matchesStatus = state.status === 'all' ||
-        (state.status === 'pretoken' && !row.hasToken) ||
-        (state.status === 'traded' && row.hasToken) ||
-        (state.status === 'watchlist' && row.watchlist);
-      return matchesQuery && matchesStatus;
-    }).sort((a, b) => {
-      const left = pick(a);
-      const right = pick(b);
-      const order = typeof left === 'string' ? left.localeCompare(right) : left - right;
-      return order === 0 ? a.rank - b.rank : order * state.sort.dir;
-    });
-  }
-
-  function renderBoard() {
-    const visible = filteredRows();
-    $('resultCount').textContent = `${visible.length} of ${rows.length} signals${state.q ? ` · “${state.q}”` : ''}`;
-    $('empty').hidden = visible.length > 0;
-    $('boardRows').innerHTML = visible.map((row) => `
-      <tr data-slug="${esc(row.slug)}" tabindex="0" aria-label="Open ${esc(row.name)} detail">
-        <td><span class="rank ${row.rank <= 3 ? 'top' : ''}">${String(row.rank).padStart(2, '0')}</span></td>
-        <td><div class="protocol"><span class="avatar">${esc(initials(row.name))}</span><div class="protocol-text"><div class="protocol-name">${esc(row.name)}${row.watchlist ? '<span class="watch" title="On watchlist">★</span>' : ''}</div><div class="protocol-meta">${esc(row.category)} · ${row.hasToken ? esc(row.symbol ?? 'TOKEN LIVE') : 'NO TOKEN YET'}</div></div></div></td>
-        <td><span class="chain">${esc(row.chains.slice(0, 2).join(' + '))}${row.chains.length > 2 ? ` +${row.chains.length - 2}` : ''}</span></td>
-        <td>${change(row.change)}</td>
-        <td><span class="tvl">${money(row.tvl)}</span></td>
-        <td><span class="value">${money(row.value)}</span><span class="value-label">${row.hasToken ? 'TOKEN LIVE' : 'PRE-TOKEN'}</span></td>
-        <td><button class="row-open" tabindex="-1" aria-label="View ${esc(row.name)}">→</button></td>
-      </tr>`).join('');
-    document.querySelectorAll('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.status === state.status));
-    document.querySelectorAll('tr[data-slug]').forEach((tr) => {
-      tr.addEventListener('click', () => openDetail(tr.dataset.slug));
-      tr.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') openDetail(tr.dataset.slug); });
-    });
-    document.querySelectorAll('th[data-sort]').forEach((th) => {
-      const active = th.dataset.sort === state.sort.key;
-      th.setAttribute('aria-sort', active ? (state.sort.dir === 1 ? 'ascending' : 'descending') : 'none');
-      th.classList.toggle('sorted', active);
-      if (active) th.dataset.dir = String(state.sort.dir);
-      else delete th.dataset.dir;
-    });
-  }
-
-  function openDetail(slug) {
-    state.selected = slug;
-    renderDetail();
-  }
-
-  function renderDetail() {
-    const row = rows.find((item) => item.slug === state.selected);
-    const panel = $('detail');
-    if (!row) {
-      panel.classList.remove('open');
-      panel.setAttribute('aria-hidden', 'true');
-      $('backdrop').hidden = true;
-      return;
-    }
-    panel.innerHTML = `<div class="detail-inner">
-      <div class="detail-top"><span>PROTOCOL DOSSIER / ${String(row.rank).padStart(2, '0')}</span><button class="close" id="closeDetail" aria-label="Close detail">✕</button></div>
-      <div class="detail-identity"><span class="avatar">${esc(initials(row.name))}</span><div><h2>${esc(row.name)}</h2><p>${esc(row.category)} · ${esc(row.chains.slice(0, 6).join(' + '))}${row.chains.length > 6 ? ` +${row.chains.length - 6} more` : ''}</p></div></div>
-      <span class="token-badge"><i class="live-dot"></i>${row.hasToken ? `TOKEN LIVE${row.symbol ? ` / ${esc(row.symbol)}` : ''}` : 'PRE-TOKEN OPPORTUNITY'}</span>
-      <div class="detail-value"><label>IMPLIED PROTOCOL VALUE</label><strong>${exactMoney(row.value)}</strong><small>Rank #${row.rank} · from the snapshot's own TVL, 7d change and years without a token</small></div>
-      <p class="formula">${esc(valueFactors(row))}</p>
-      <div class="detail-metrics"><div><label>TOTAL VALUE LOCKED</label><strong>${money(row.tvl)}</strong></div><div><label>7D CHANGE</label><strong>${change(row.change)}</strong></div><div><label>YEARS ON RECORD</label><strong>${row.years.toFixed(2)}</strong></div></div>
-      <div class="farm-head"><h3>Concrete farm plan</h3><span>${row.steps.length} STEPS / ${reviewHours(row)}H REVIEW</span></div>
-      <div class="steps">${row.steps.map((step) => `<div class="step">${esc(step)}</div>`).join('')}</div>
-      <p class="detail-note">Illustrative research workflow, not financial advice. Verify the protocol’s official app, supported assets, wallet network and current fees before committing funds.</p>
-    </div>`;
-    drawDetailTexture(panel);
-    panel.classList.add('open');
-    panel.setAttribute('aria-hidden', 'false');
-    $('backdrop').hidden = false;
-    $('closeDetail').addEventListener('click', closeDetail);
-  }
-
-  function closeDetail() {
-    state.selected = null;
-    renderDetail();
-  }
-
-  function setStatus(status) {
-    state.status = status;
-    $('status').value = status;
-    renderBoard();
-  }
-
-  $('search').addEventListener('input', (event) => { state.q = event.target.value; renderBoard(); });
-  $('status').addEventListener('change', (event) => setStatus(event.target.value));
-  document.querySelectorAll('th[data-sort]').forEach((th) => th.addEventListener('click', () => {
-    const key = th.dataset.sort;
-    const text = key === 'name' || key === 'chain';
-    state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : (text ? 1 : -1) };
-    renderBoard();
-  }));
-  document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => setStatus(button.dataset.status)));
-  $('backdrop').addEventListener('click', closeDetail);
-  $('clearFilters').addEventListener('click', () => { state.q = ''; state.status = 'all'; $('search').value = ''; $('status').value = 'all'; renderBoard(); });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeDetail();
-    if (event.key === '/' && document.activeElement !== $('search')) { event.preventDefault(); $('search').focus(); }
   });
 
-  function drawDetailTexture(panel) {
-    const tile = document.createElement('canvas');
-    tile.width = 150;
-    tile.height = 282;
-    const tileCtx = tile.getContext('2d');
-    const image = tileCtx.createImageData(tile.width, tile.height);
-    let seed = 93173;
-    for (let i = 0; i < image.data.length; i += 4) {
-      seed = (seed * 16807) % 2147483647;
-      const n = grain(seed, GRAIN.detail);
-      image.data[i] = 13 + n;
-      image.data[i + 1] = 20 + n;
-      image.data[i + 2] = 27 + n;
-      image.data[i + 3] = 255;
-    }
-    tileCtx.putImageData(image, 0, 0);
-    panel.style.backgroundImage = `url(${tile.toDataURL('image/png')})`;
-    panel.style.backgroundSize = 'cover';
+  var watchSet = new Set(DATA.watchlist || []);
+  var bySlug = new Map(rows.map(function (row) { return [row.slug, row]; }));
+  var maxValue = rows.length > 0 ? rows[0].value : 1;
+  var state = {
+    q: "",
+    status: "all",
+    category: "all",
+    watch: false,
+    selected: null,
+    detailOnly: false
+  };
+
+  var board = document.getElementById("board");
+  var detail = document.getElementById("detail");
+  var count = document.getElementById("count");
+  var empty = document.getElementById("empty");
+  var search = document.getElementById("search");
+  var status = document.getElementById("status");
+  var category = document.getElementById("category");
+  var watch = document.getElementById("watch");
+  var reset = document.getElementById("reset");
+  var footerDate = document.getElementById("footer-date");
+  var snapshotMeta = document.getElementById("snapshot-meta");
+
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (character) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character];
+    });
   }
 
-  function drawAmbient() {
-    const canvas = $('ambient');
-    canvas.width = innerWidth;
-    canvas.height = innerHeight;
-    const ctx = canvas.getContext('2d');
-    const tile = document.createElement('canvas');
-    tile.width = 360;
-    tile.height = 225;
-    const tileCtx = tile.getContext('2d');
-    const image = tileCtx.createImageData(tile.width, tile.height);
-    let seed = 41721;
-    for (let i = 0; i < image.data.length; i += 4) {
-      seed = (seed * 16807) % 2147483647;
-      const n = grain(seed, GRAIN.ambient);
-      image.data[i] = 10 + n;
-      image.data[i + 1] = 17 + n;
-      image.data[i + 2] = 23 + n;
-      image.data[i + 3] = 255;
-    }
-    tileCtx.putImageData(image, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(tile, 0, 0, canvas.width, canvas.height);
-    const glow = ctx.createRadialGradient(canvas.width * .72, 90, 0, canvas.width * .72, 90, 650);
-    glow.addColorStop(0, 'rgba(63, 119, 99, .15)');
-    glow.addColorStop(1, 'rgba(5, 10, 14, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  function fmt(value) {
+    if (!Number.isFinite(value)) return "—";
+    var absolute = Math.abs(value);
+    if (absolute >= 1e9) return "$" + (value / 1e9).toFixed(2) + "B";
+    if (absolute >= 1e6) return "$" + (value / 1e6).toFixed(2) + "M";
+    if (absolute >= 1e3) return "$" + Math.round(value).toLocaleString("en-US");
+    return "$" + Math.round(value);
   }
 
-  drawAmbient();
-  if (view === 'detail') $('detail').classList.add('instant');
-  renderBoard();
-  renderDetail();
+  function pct(value) {
+    if (value === null || !Number.isFinite(value)) return "—";
+    return (value >= 0 ? "+" : "") + value.toFixed(2) + "%";
+  }
+
+  function ageYears(row) {
+    if (!row.listed) return 0;
+    var listed = Date.parse(row.listed + "T00:00:00Z");
+    var asOf = Date.parse(DATA.as_of + "T00:00:00Z");
+    if (!Number.isFinite(listed) || !Number.isFinite(asOf)) return 0;
+    return Math.max(0, Math.min(15, (asOf - listed) / (365.25 * 86400000)));
+  }
+
+  function momentum(change) {
+    if (change === null || !Number.isFinite(change)) return 1;
+    var bounded = Math.max(-80, Math.min(80, change));
+    return 1 + 0.55 * Math.tanh(bounded / 18);
+  }
+
+  function ageFactor(years) {
+    return 1 + 0.09 * Math.min(years, 8);
+  }
+
+  function plan(row) {
+    var categoryName = row.category || "protocol";
+    var chains = row.chains.length > 0 ? row.chains.slice(0, 2).join(", ") : "its main chain";
+    var tvl = fmt(row.tvl);
+    var change = row.change === null
+      ? "no 7-day print"
+      : (row.change >= 0 ? "+" : "") + row.change.toFixed(2) + "% over 7 days";
+    var listed = row.listed || "an unrecorded first-seen date";
+    var years = ageYears(row);
+    var age = years < 0.08
+      ? "under a month"
+      : years < 1
+        ? Math.max(1, Math.round(years * 12)) + " months"
+        : years.toFixed(1) + " years";
+    var testSize = Math.max(25, Math.min(500, Math.round(row.tvl / 250000) * 5));
+    var gasBand = row.chains.indexOf("Ethereum") >= 0 ? "$8–$25" : "$1–$6";
+    var mcap = row.mcap === null ? "no recorded market cap" : fmt(row.mcap);
+    var exitFloor = fmt(Math.max(1000000, Math.round(row.tvl * 0.6)));
+    var steps = [
+      "Open " + row.name + "'s " + categoryName + " app on " + chains + " and read the deposit, withdrawal and fee terms before connecting a wallet. Cost: $0; time: 15–20 minutes.",
+      "Fund a " + fmt(testSize) + " test position in the deposit asset and keep a separate " + gasBand + " gas budget; use a fresh wallet so this farm stays isolated. Cost: " + fmt(testSize) + " plus gas; time: 20–40 minutes.",
+      "Make the deposit, save the pool or contract address, then withdraw a small amount to prove the exit path works. Cost: under $10 in fees; time: 15–30 minutes.",
+      row.hasToken
+        ? "The token already trades" + (row.symbol === null ? "" : " as " + row.symbol) + "; compare its " + mcap + " market cap with " + tvl + " TVL and size the farm around emissions and unlock dates. Cost: $0; time: 10 minutes."
+        : "No token is recorded after " + age + " on the " + listed + " record; log the " + change + " move and set a weekly check for points, governance or launch posts. Cost: $0; time: 5 minutes a week.",
+      "Keep the position below 10% of the test budget, review the " + change + " trend each Friday, and exit if TVL falls under " + exitFloor + ". Cost: $0; time: 10 minutes a week."
+    ];
+    return steps.map(function (step) { return step.trim(); });
+  }
+
+  function readQuery() {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get("q")) state.q = params.get("q");
+    var requestedStatus = params.get("status");
+    if (requestedStatus === "pre" || requestedStatus === "live" || requestedStatus === "all") state.status = requestedStatus;
+    if (params.get("category")) state.category = params.get("category");
+    if (params.get("watch") === "1") state.watch = true;
+    if (params.get("slug")) state.selected = params.get("slug");
+    if (params.get("view") === "detail") state.detailOnly = true;
+  }
+
+  function syncQuery() {
+    var params = new URLSearchParams();
+    if (state.q) params.set("q", state.q);
+    if (state.status !== "all") params.set("status", state.status);
+    if (state.category !== "all") params.set("category", state.category);
+    if (state.watch) params.set("watch", "1");
+    if (state.selected) params.set("slug", state.selected);
+    if (state.detailOnly) params.set("view", "detail");
+    var query = params.toString();
+    try {
+      window.history.replaceState(null, "", query ? "?" + query : window.location.pathname);
+    } catch (error) {
+      /* file:// pages may refuse history writes; the page state still works */
+    }
+  }
+
+  function populateCategories() {
+    var seen = new Set();
+    var names = [];
+    rows.forEach(function (row) {
+      if (!row.category || seen.has(row.category)) return;
+      seen.add(row.category);
+      names.push(row.category);
+    });
+    names.sort(function (a, b) { return a.localeCompare(b); });
+    names.forEach(function (name) {
+      var option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      category.appendChild(option);
+    });
+  }
+
+  function applyControls() {
+    search.value = state.q;
+    status.value = state.status;
+    category.value = state.category;
+    watch.checked = state.watch;
+  }
+
+  function filterRows() {
+    var q = state.q.trim().toLowerCase();
+    return rows.filter(function (row) {
+      if (state.status === "pre" && row.hasToken) return false;
+      if (state.status === "live" && !row.hasToken) return false;
+      if (state.category !== "all" && row.category !== state.category) return false;
+      if (state.watch && !watchSet.has(row.slug)) return false;
+      if (q) {
+        var haystack = (row.name + " " + row.slug + " " + row.category + " " + row.chains.join(" ")).toLowerCase();
+        if (haystack.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+  }
+
+  function rowHtml(row) {
+    var selected = row.slug === state.selected;
+    var width = Math.max(2, Math.round((row.value / maxValue) * 100));
+    var changeClass = row.change === null ? "" : row.change > 0 ? "up" : row.change < 0 ? "down" : "";
+    var badges = '<span class="badge ' + (row.hasToken ? "live" : "pre") + '">' + (row.hasToken ? "token live" : "no token") + "</span>";
+    if (watchSet.has(row.slug)) badges += '<span class="badge watch">watch</span>';
+    var chains = row.chains.slice(0, 2).join(", ");
+    return '<li class="row' + (selected ? " is-selected" : "") + '">' +
+      '<button type="button" class="row-button" data-slug="' + esc(row.slug) + '">' +
+        '<span class="rank">' + String(row.rank).padStart(3, "0") + "</span>" +
+        '<span class="identity"><strong>' + esc(row.name) + badges + "</strong><small>" + esc(row.category || "Uncategorised") + " · " + esc(chains) + "</small></span>" +
+        '<span class="tvl">' + fmt(row.tvl) + "</span>" +
+        '<span class="change ' + changeClass + '">' + pct(row.change) + "</span>" +
+        '<span class="value"><span class="value-fill" style="--w:' + width + '%"></span><b>' + fmt(row.value) + "</b></span>" +
+      "</button></li>";
+  }
+
+  function detailHtml(row) {
+    if (!row) {
+      return '<div class="detail-empty">Select a protocol on the board to see its model inputs, token status and farm plan.</div>';
+    }
+    var years = ageYears(row);
+    var steps = plan(row);
+    var changeClass = row.change === null ? "" : row.change > 0 ? "up" : row.change < 0 ? "down" : "";
+    var tokenText = row.hasToken ? (row.symbol === null ? "trading" : row.symbol) : "not yet";
+    var mcapText = row.mcap === null ? "—" : fmt(row.mcap);
+    var listedText = row.listed === null ? "unknown" : row.listed;
+    var note = row.hasToken
+      ? "TVL " + fmt(row.tvl) + " × momentum " + momentum(row.change).toFixed(2) + " × 0.18 launch discount × token-age " + (1 + 0.04 * Math.min(years, 10)).toFixed(2) + ". This row sits below every tokenless row."
+      : "TVL " + fmt(row.tvl) + " × momentum " + momentum(row.change).toFixed(2) + " × age " + ageFactor(years).toFixed(2) + ". No token is recorded, so the row is in the tokenless block.";
+    var back = state.detailOnly ? '<button class="back" id="back-to-board" type="button">← Back to board</button>' : "";
+    return '<article class="detail-card">' +
+      back +
+      '<div class="detail-top"><span class="rank-badge">#' + row.rank + '</span><span class="badge ' + (row.hasToken ? "live" : "pre") + '">' + (row.hasToken ? "token live" : "no token") + "</span></div>" +
+      "<h2>" + esc(row.name) + "</h2>" +
+      '<p class="detail-sub">' + esc(row.category || "Uncategorised") + " · " + esc(row.chains.join(", ") || "chain not recorded") + "</p>" +
+      '<div class="hero-value"><span>Implied value</span><strong>' + fmt(row.value) + "</strong></div>" +
+      '<div class="stat-grid">' +
+        "<div><span>TVL</span><b>" + fmt(row.tvl) + "</b></div>" +
+        '<div><span>7-day change</span><b class="' + changeClass + '">' + pct(row.change) + "</b></div>" +
+        "<div><span>On record</span><b>" + (years < 0.08 ? "under a month" : years < 1 ? Math.max(1, Math.round(years * 12)) + " months" : years.toFixed(1) + " years") + "</b></div>" +
+        "<div><span>Token</span><b>" + esc(tokenText) + "</b></div>" +
+        "<div><span>Market cap</span><b>" + mcapText + "</b></div>" +
+        "<div><span>Listed</span><b>" + esc(listedText) + "</b></div>" +
+      "</div>" +
+      '<div class="model-note"><p class="eyebrow">Why this rank</p><p>' + esc(note) + "</p></div>" +
+      '<div class="farm"><div class="farm-head"><p class="eyebrow">Farm plan</p><span>' + steps.length + " steps</span></div><ol class=\"steps\">" +
+        steps.map(function (step, index) {
+          return "<li><span>" + (index + 1) + "</span><p>" + esc(step) + "</p></li>";
+        }).join("") +
+      "</ol></div>" +
+      '<p class="detail-foot">Scores are relative, not investment advice. The snapshot is frozen at ' + esc(DATA.as_of) + ".</p>" +
+    "</article>";
+  }
+
+  function render() {
+    var filtered = filterRows();
+    if (!state.selected || !filtered.some(function (row) { return row.slug === state.selected; })) {
+      state.selected = filtered.length > 0 ? filtered[0].slug : null;
+    }
+    document.body.classList.toggle("detail-only", state.detailOnly);
+    count.textContent = filtered.length + " of " + rows.length + " protocols";
+    empty.hidden = filtered.length !== 0;
+    board.innerHTML = filtered.map(rowHtml).join("");
+    detail.innerHTML = detailHtml(bySlug.get(state.selected));
+  }
+
+  function changeFilter(mutator) {
+    mutator();
+    state.selected = null;
+    state.detailOnly = false;
+    syncQuery();
+    render();
+  }
+
+  search.addEventListener("input", function (event) {
+    var value = event.target.value;
+    changeFilter(function () { state.q = value; });
+  });
+
+  status.addEventListener("change", function (event) {
+    var value = event.target.value;
+    changeFilter(function () { state.status = value; });
+  });
+
+  category.addEventListener("change", function (event) {
+    var value = event.target.value;
+    changeFilter(function () { state.category = value; });
+  });
+
+  watch.addEventListener("change", function (event) {
+    var value = event.target.checked;
+    changeFilter(function () { state.watch = value; });
+  });
+
+  reset.addEventListener("click", function () {
+    changeFilter(function () {
+      state.q = "";
+      state.status = "all";
+      state.category = "all";
+      state.watch = false;
+      applyControls();
+    });
+  });
+
+  board.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-slug]");
+    if (!button) return;
+    state.selected = button.getAttribute("data-slug");
+    state.detailOnly = false;
+    syncQuery();
+    render();
+  });
+
+  detail.addEventListener("click", function (event) {
+    if (!event.target.closest("#back-to-board")) return;
+    state.detailOnly = false;
+    syncQuery();
+    render();
+  });
+
+  readQuery();
+  populateCategories();
+  if (state.category !== "all" && !Array.from(category.options).some(function (option) { return option.value === state.category; })) {
+    state.category = "all";
+  }
+  applyControls();
+  footerDate.textContent = DATA.as_of;
+  snapshotMeta.innerHTML = "Snapshot <b>" + esc(DATA.as_of) + "</b><br>Floor <b>" + fmt(DATA.floor_usd) + "</b><br>" + rows.length + " ranked protocols";
+  render();
 })();
-
-// Generated from dashboard/ by main.ts.

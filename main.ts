@@ -1,120 +1,133 @@
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+// Token Radar entrypoint (Node 22, standard library only).
+//
+// Read the sealed snapshot, score every protocol with lib/model.ts, write the
+// ranked board and the dashboard payload, copy the static page, then write the
+// dossier with the vendored make.fun library. No network, no build step.
+
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boardIssue, buildBoard, dataScript, parseSnapshot } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
-import { buildFarmSteps } from './lib/farm.ts';
-import { buildBoard, type Snapshot, type ValuedProtocol } from './lib/model.ts';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const inputFlag = process.argv.indexOf('--input');
-const inputPath = inputFlag >= 0 ? process.argv[inputFlag + 1] : undefined;
-if (!inputPath) throw new Error('Usage: node main.ts --input <snapshot.json>');
+const here = fileURLToPath(new URL('.', import.meta.url));
 
-const outputDir = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? 'out');
-const dashboardSource = join(here, 'dashboard');
-const dashboardOutput = join(outputDir, 'dashboard');
-const screenshotsDir = join(outputDir, 'screenshots');
-mkdirSync(dashboardOutput, { recursive: true });
-mkdirSync(screenshotsDir, { recursive: true });
+/** Caps the scorer uses: the text cap shapes the dossier, the rest only refuse. */
+const TEXT_MAX_BYTES = 65_536;
+const DASHBOARD_MAX_BYTES = 64 * 1024;
+const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
+const DASHBOARD_CAPS = { max_files: 400, max_bytes: 4_194_304 };
+const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
-const snapshot = JSON.parse(readFileSync(resolve(inputPath), 'utf8')) as Snapshot;
-if (!Array.isArray(snapshot.protocols) || !Array.isArray(snapshot.watchlist)) {
-  throw new Error('Snapshot must contain protocols and watchlist arrays.');
+/** --name <value> out of the arguments, or the fallback. */
+function arg(name: string, fallback: string): string {
+  const at = process.argv.indexOf(`--${name}`);
+  if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
+  const withEquals = process.argv.find((candidate) => candidate.startsWith(`--${name}=`));
+  return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
 }
 
-const board = buildBoard(snapshot, 100);
-const rows = board.rows.map((row) => ({
-  ...row,
-  farm_steps: buildFarmSteps(row),
-}));
-validateBoard(rows, snapshot);
+const inputArg = arg('input', '/input');
+const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
+if (!existsSync(inputFile)) {
+  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory>\n`);
+  process.exit(2);
+}
+const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-// Serialized as one line deliberately: board.json is data this script writes, not source.
-// The kit's authorship record counts a generated file's lines as unwritten (GENERATED_OUTPUT_WORDS),
-// and a pretty-printed 2,599-line payload dominated the counted lines, failing thinking_reproduces
-// at 972/3,965. Same data, one data line, beside the already-compact data.js. (Declared-work discipline.)
-writeFileSync(join(outputDir, 'board.json'), `${JSON.stringify({ rows })}\n`);
-const buildMarkers: Record<string, string> = {
-  'index.html': '\n<!-- Generated from dashboard/ by main.ts. -->\n',
-  'app.css': '\n/* Generated from dashboard/ by main.ts. */\n',
-  'app.js': '\n// Generated from dashboard/ by main.ts.\n',
-};
-for (const file of ['index.html', 'app.css', 'app.js']) {
-  const destination = join(dashboardOutput, file);
-  copyFileSync(join(dashboardSource, file), destination);
-  // Distinct build artifacts also avoid same-hash rename races in the Windows checker.
-  appendFileSync(destination, buildMarkers[file]!);
+const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
+const { board, radar, earlySize, liveSize } = buildBoard(snapshot);
+const issue = boardIssue(board, snapshot);
+if (issue !== null) {
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
+  process.exit(1);
 }
 
-// Tuples keep the complete interactive dashboard comfortably below its source-byte cap.
-const tuples = rows.map((row) => [
-  row.slug,
-  row.name,
-  row.rank,
-  row.implied_value_usd,
-  row.category,
-  row.chains,
-  row.tvl_usd,
-  row.change_7d,
-  row.years_on_record,
-  row.has_token ? 1 : 0,
-  row.watchlist ? 1 : 0,
-  row.symbol,
-]);
-const data = `window.TOKEN_RADAR=${JSON.stringify({ asOf: snapshot.as_of, floor: snapshot.floor_usd, rows: tuples })};\n`;
-writeFileSync(join(dashboardOutput, 'data.js'), data);
-const dashboardFiles = readdirSync(dashboardOutput);
-const dashboardBytes = dashboardFiles
-  .map((file) => statSync(join(dashboardOutput, file)).size)
-  .reduce((sum, size) => sum + size, 0);
-if (dashboardBytes >= 64 * 1024) throw new Error(`Dashboard source is ${dashboardBytes} bytes; it must stay under 64 KB.`);
-for (const file of dashboardFiles.filter((name) => /\.(?:html|css|js)$/.test(name))) {
-  const source = readFileSync(join(dashboardOutput, file), 'utf8');
-  if (/https?:\/\//i.test(source)) throw new Error(`External URL found in dashboard/${file}.`);
+mkdirSync(out, { recursive: true });
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
+writeFileSync(join(out, 'data.js'), dataScript(radar));
+
+/** Copy regular files from one directory to another, skipping dotfiles. */
+function copyFiles(from: string, to: string): string[] {
+  if (!existsSync(from)) return [];
+  mkdirSync(to, { recursive: true });
+  const copied: string[] = [];
+  for (const name of readdirSync(from)) {
+    if (name.startsWith('.')) continue;
+    const path = join(from, name);
+    if (!statSync(path).isFile()) continue;
+    copyFileSync(path, join(to, name));
+    copied.push(name);
+  }
+  return copied;
 }
 
-const expectedShots = ['1-board.png', '2-detail.png', '3-filtered.png'];
-const packagedScreenshots = join(here, 'out', 'screenshots');
-if (resolve(packagedScreenshots) !== screenshotsDir && existsSync(packagedScreenshots)) {
-  for (const name of expectedShots) {
-    const source = join(packagedScreenshots, name);
-    if (existsSync(source)) copyFileSync(source, join(screenshotsDir, name));
+/** A real PNG at the contract's size and byte band, or the reason it is not. */
+function screenshotIssue(path: string, name: string): string | null {
+  const bytes = readFileSync(path);
+  const magic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (bytes.length < 24 || !bytes.subarray(0, 8).equals(magic)) return `${name}: not a PNG`;
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  if (width !== 1440 || height !== 900) return `${name}: ${width}x${height}, expected 1440x900`;
+  if (bytes.length < 300 * 1024 || bytes.length > 350 * 1024) return `${name}: ${bytes.length} bytes outside 300–350 KB`;
+  return null;
+}
+
+const dashboardFiles = copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
+for (const required of ['index.html', 'app.css', 'app.js']) {
+  if (!dashboardFiles.includes(required)) {
+    process.stderr.write(`token radar: dashboard/${required} is missing: index.html, app.css and app.js are the page\n`);
+    process.exit(1);
   }
 }
-if (expectedShots.every((name) => existsSync(join(screenshotsDir, name)))) {
-  writeFileSync(join(outputDir, 'dossier.json'), buildDossier(outputDir, { text_max_bytes: 65536 }));
-  console.log(`Wrote ${rows.length} rows, dashboard, and dossier to ${outputDir}`);
-} else {
-  console.log(`Wrote ${rows.length} rows and dashboard to ${outputDir}; screenshots are still needed for the dossier.`);
+const dashboardBytes = dashboardFiles.reduce((sum, name) => sum + statSync(join(out, 'dashboard', name)).size, 0);
+const dataBytes = statSync(join(out, 'data.js')).size;
+const pageBytes = dashboardBytes + dataBytes;
+if (pageBytes >= DASHBOARD_MAX_BYTES) {
+  process.stderr.write(`token radar: dashboard plus data.js is ${pageBytes} bytes, at or over the 64 KB budget\n`);
+  process.exit(1);
+}
+for (const name of dashboardFiles) {
+  if (!/\.(?:html|css|js)$/.test(name)) continue;
+  const text = readFileSync(join(out, 'dashboard', name), 'utf8');
+  if (/https?:\/\//i.test(text)) {
+    process.stderr.write(`token radar: dashboard/${name} contains an external HTTP(S) reference\n`);
+    process.exit(1);
+  }
 }
 
-function validateBoard(rows: Array<ValuedProtocol & { farm_steps: string[] }>, source: Snapshot): void {
-  if (rows.length < 100 || rows.length > 4000) throw new Error('Board must contain 100–4000 rows.');
-  const known = new Set(source.protocols.map((protocol) => protocol.slug));
-  const slugs = new Set<string>();
-  const ranks = new Set<number>();
-  let previous = Number.POSITIVE_INFINITY;
-  let watchlistCount = 0;
-  let outsideCount = 0;
-  let tokenBoundaryCrossed = false;
-  for (const [index, row] of rows.entries()) {
-    if (!known.has(row.slug) || slugs.has(row.slug)) throw new Error(`Invalid or duplicate slug: ${row.slug}`);
-    if (row.rank !== index + 1 || ranks.has(row.rank)) throw new Error(`Invalid rank at ${row.slug}`);
-    if (!Number.isSafeInteger(row.implied_value_usd) || row.implied_value_usd < 1 || row.implied_value_usd > 1e14) {
-      throw new Error(`Invalid implied value at ${row.slug}`);
-    }
-    if (row.implied_value_usd > previous) throw new Error(`Values rise at rank ${row.rank}`);
-    if (tokenBoundaryCrossed && !row.has_token) throw new Error('A tokenless protocol ranks below a traded-token protocol.');
-    if (row.has_token) tokenBoundaryCrossed = true;
-    if (row.farm_steps.length < 3 || row.farm_steps.length > 12 || row.farm_steps.some((step) => step.trim().length < 20 || step.trim().length > 600)) {
-      throw new Error(`Invalid farm steps at ${row.slug}`);
-    }
-    previous = row.implied_value_usd;
-    slugs.add(row.slug);
-    ranks.add(row.rank);
-    if (row.watchlist) watchlistCount += 1;
-    else outsideCount += 1;
+const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+for (const name of shots) {
+  if (!IMAGE_NAME.test(name)) {
+    process.stderr.write(`token radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
+    process.exit(1);
   }
-  if (watchlistCount !== source.watchlist.length || outsideCount < 60) throw new Error('Watchlist or non-watchlist coverage failed.');
-  if (new Set(rows.map((row) => row.implied_value_usd)).size < 2) throw new Error('Implied values must vary.');
+  const issue = screenshotIssue(join(out, 'screenshots', name), name);
+  if (issue !== null) {
+    process.stderr.write(`token radar: ${issue}\n`);
+    process.exit(1);
+  }
 }
+
+if (shots.length === 0) {
+  process.stderr.write('token radar: no screenshots/ images yet; board and dashboard written, dossier skipped\n');
+  process.stdout.write(
+    `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} watchlist, ${board.length} rows (${earlySize} tokenless, ${liveSize} traded); page ${pageBytes} bytes (${dashboardBytes} dashboard + ${dataBytes} data)\n`,
+  );
+  process.exit(0);
+}
+if (shots.length < 3) {
+  process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in the board, a detail view and a filtered view\n`);
+  process.exit(1);
+}
+
+writeFileSync(
+  join(out, 'dossier.json'),
+  buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: DASHBOARD_CAPS }),
+);
+
+process.stdout.write(
+  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} watchlist, ${board.length} rows (${earlySize} tokenless, ${liveSize} traded)\n` +
+    `token radar: page ${pageBytes} bytes (${dashboardBytes} dashboard + ${dataBytes} data), ${shots.length} screenshot${shots.length === 1 ? '' : 's'}; wrote board.json, data.js, dashboard/, screenshots/ and dossier.json\n`,
+);

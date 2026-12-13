@@ -234,8 +234,8 @@
       '<tr><td>tier factor</td><td>x' + Number(d.tier_factor).toFixed(3) + '</td></tr>' +
       '<tr><td><b>implied value</b></td><td><b>' + money(row.value) + '</b></td></tr>' +
       '<tr><td>P25 / P75 residual band</td><td>' + short(row.low) + ' / ' + short(row.high) + '</td></tr>' +
-      '<tr><td>refit rank span</td><td>' + (row.rankLow == null ? "—" : "#" + row.rankLow + "-" + row.rankHigh + " of " + TOTAL) + '</td></tr>' +
-      '<tr><td>refit value P25 / P75</td><td>' + (row.bandP25 == null ? "—" : short(row.bandP25) + " / " + short(row.bandP75)) + '</td></tr>' +
+      '<tr><td>refit rank span</td><td>' + (row.rankLow == null ? "—" : "#" + row.rankLow + "-" + row.rankHigh + " of " + TOTAL + " (" + (row.rankHigh - row.rankLow + 1) + " places)") + '</td></tr>' +
+      '<tr><td>refit value P25 / P75</td><td>' + (row.bandP25 == null ? "—" : short(row.bandP25) + " / " + short(row.bandP75) + " (x" + Number(row.bandP75 / row.bandP25).toFixed(2) + ")") + '</td></tr>' +
       '</tbody></table>' +
       '<p class="formula">' + esc(d.formula) + '</p>' +
       '<h3>Farm economics</h3>' +

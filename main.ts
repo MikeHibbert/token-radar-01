@@ -434,9 +434,19 @@ function fitOddsModel(protocols: Protocol[], asOfMs: number): {
   const shares = peerShares(protocols);
   const design = protocols.map((p) => oddsFeatures(p, asOfMs, shares.get(p.slug)!));
   const labels = protocols.map((p) => (hasToken(p) ? 1 : 0));
+  // Fold assignments: the old split is row index modulo 5, which leaks because
+  // the snapshot is sorted by slug and categories cluster by slug. The grouped
+  // split puts every row of a category in the same fold: sorted unique
+  // categories, null as its own group, group g -> fold g % 5.
+  const foldUngrouped = protocols.map((_, i) => i % 5);
+  const catKeys = [...new Set(protocols.map((p) => p.category))].sort((a, b) =>
+    a === b ? 0 : a === null ? 1 : b === null ? -1 : String(a) < String(b) ? -1 : 1);
+  const catFold = new Map<string | null, number>();
+  catKeys.forEach((key, g) => catFold.set(key, g % 5));
+  const foldGrouped = protocols.map((p) => catFold.get(p.category)!);
   const beta = fitLogistic(design, labels);
   const allCols = design[0]!.map((_, i) => i);
-  const cv = (cols: number[]): { probs: number[]; labels: number[] } => {
+  const cv = (cols: number[], folds: number[]): { probs: number[]; labels: number[] } => {
     const probs: number[] = [];
     const actual: number[] = [];
     for (let fold = 0; fold < 5; fold++) {
@@ -446,7 +456,7 @@ function fitOddsModel(protocols: Protocol[], asOfMs: number): {
       const testY: number[] = [];
       protocols.forEach((_, i) => {
         const x = select(design[i]!, cols);
-        if (i % 5 === fold) { testX.push(x); testY.push(labels[i]!); }
+        if (folds[i] === fold) { testX.push(x); testY.push(labels[i]!); }
         else { trainX.push(x); trainY.push(labels[i]!); }
       });
       const b = fitLogistic(trainX, trainY);
@@ -455,15 +465,22 @@ function fitOddsModel(protocols: Protocol[], asOfMs: number): {
     }
     return { probs, labels: actual };
   };
-  const full = cv(allCols);
+  const full = cv(allCols, foldUngrouped);
   const fullAuc = auc(full.labels, full.probs);
   const fullBrier = brier(full.labels, full.probs);
+  const grouped = cv(allCols, foldGrouped);
+  const groupedAuc = auc(grouped.labels, grouped.probs);
+  const groupedBrier = brier(grouped.labels, grouped.probs);
+  process.stdout.write(
+    `cv_ungrouped { auc: ${fullAuc.toFixed(3)}, brier: ${fullBrier.toFixed(3)} }\n` +
+    `cv_grouped   { auc: ${groupedAuc.toFixed(3)}, brier: ${groupedBrier.toFixed(3)} }\n`,
+  );
   const specs: Array<[string, number]> = [
     ['log TVL', 1], ['7-day growth', 2], ['log age', 3], ['family token share', 4],
   ];
   const terms = specs.map(([term, idx]) => {
-    const uni = cv([0, idx]);
-    const drop = cv(allCols.filter((c) => c !== idx));
+    const uni = cv([0, idx], foldUngrouped);
+    const drop = cv(allCols.filter((c) => c !== idx), foldUngrouped);
     const dropAuc = auc(drop.labels, drop.probs);
     const useful = fullAuc >= dropAuc - 0.002 && fullBrier <= brier(drop.labels, drop.probs) + 0.004;
     return {
@@ -504,7 +521,7 @@ function fitOddsModel(protocols: Protocol[], asOfMs: number): {
   }
   const probabilities = new Map<string, number>();
   protocols.forEach((p, i) => probabilities.set(p.slug, clamp(sigmoid(linear(design[i]!, beta)), 0.02, 0.95)));
-  return { beta, cvAuc: fullAuc, cvBrier: fullBrier, terms, placebos, probabilities };
+  return { beta, cvAuc: groupedAuc, cvBrier: groupedBrier, terms, placebos, probabilities };
 }
 
 // --------------------------------------------------------------- farm plan --

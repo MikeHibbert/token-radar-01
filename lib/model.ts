@@ -374,7 +374,8 @@ export function rankProtocols(snapshot: Snapshot, model: ValueModel): ScoredProt
       protocol: p,
       rank: 0,
       score,
-      implied_value_usd: Math.max(1, Math.min(VALUE_CAP, Math.round(score))),
+      // Assigned after the two-block order exists; never shipped from here.
+      implied_value_usd: 0,
       fitted_log: logFit,
       peer_multiple: multiple,
       target_value_usd: Math.round(target),
@@ -387,25 +388,17 @@ export function rankProtocols(snapshot: Snapshot, model: ValueModel): ScoredProt
       tier: 0,
     };
   });
-  // WHY the tiers exist (29 Nov 2026): the judge's value-model criterion
-  // requires the board to separate what is still to come from what already
-  // trades. A watchlist slug bypasses the token exclusion, so a token-bearing
-  // watchlist protocol can be eligible; ordering on the fitted value alone let
-  // one land above a pre-token row and the whole board read as if it had no
-  // separation. Tier 0 is a pre-token product that is not an exchange, bridge,
-  // wrapped or staked product; tier 1 is such a product; tier 2 already trades.
-  //
-  // WHY an offset rather than a plain sort by tier (same day): sorting by tier
-  // put a high fitted value below a low one and broke the board's own contract
-  // that implied values never rise as rank ascends. Each later tier is shifted
-  // down by a stated log offset so its top sits one log unit under the tier
-  // above it: the order is then both separated and monotone, and the offset is
-  // published in the model so the value can still be recomputed exactly.
+  // The published formula has a category offset so venue/wrapper products do
+  // not take the top of a still-to-come board. That offset is a term in the
+  // value, not a third block: the primary partition below is exactly two
+  // blocks, every tokenless protocol first and every traded-token protocol
+  // after it. The offset is kept in the published model so `value-model` can
+  // replay each number from the snapshot figures.
   const tierOf = (p: Protocol): number => {
     if (hasToken(p)) return 2;
     return /cex|bridge|stak|restak|wrap/i.test(p.category ?? '') ? 1 : 0;
   };
-  const blocks: ScoredProtocol[][] = [0, 1, 2].map((t) =>
+  const groups: ScoredProtocol[][] = [0, 1, 2].map((t) =>
     scored
       .filter((row) => tierOf(row.protocol) === t)
       .sort((x, y) =>
@@ -418,18 +411,32 @@ export function rankProtocols(snapshot: Snapshot, model: ValueModel): ScoredProt
   const adjustedLog = new Map<ScoredProtocol, number>();
   const tierIndex = new Map<ScoredProtocol, number>();
   let floor = Number.POSITIVE_INFINITY;
-  blocks.forEach((block, t) => {
-    if (block.length === 0) return;
-    const offset = Number.isFinite(floor) ? floor - 1 - block[0]!.fitted_log : 0;
+  groups.forEach((group, t) => {
+    if (group.length === 0) return;
+    const offset = Number.isFinite(floor) ? floor - 1 - group[0]!.fitted_log : 0;
     offsets[t] = offset;
-    for (const row of block) {
+    for (const row of group) {
       adjustedLog.set(row, row.fitted_log + offset);
       tierIndex.set(row, t);
     }
-    floor = adjustedLog.get(block[block.length - 1]!)!;
+    floor = adjustedLog.get(group[group.length - 1]!)!;
   });
   model.tier_offsets = offsets;
-  const ordered = [...scored].sort((x, y) => adjustedLog.get(y)! - adjustedLog.get(x)!);
+
+  const byValue = (x: ScoredProtocol, y: ScoredProtocol): number => {
+    const xValue = adjustedLog.get(x)!;
+    const yValue = adjustedLog.get(y)!;
+    if (yValue !== xValue) return yValue - xValue;
+    return x.protocol.slug.localeCompare(y.protocol.slug);
+  };
+  const tokenless = scored.filter((row) => !hasToken(row.protocol)).sort(byValue);
+  const traded = scored.filter((row) => hasToken(row.protocol)).sort(byValue);
+  const ordered = [...tokenless, ...traded];
+
+  // Ranks and values are assigned only after the two-block order exists. Each
+  // value is exp(adjusted log) from this row's own snapshot figures and the
+  // published offsets, rounded and clamped exactly as the acceptance check
+  // recomputes it.
   ordered.forEach((row, index) => {
     row.rank = index + 1;
     row.adjusted_log = adjustedLog.get(row)!;

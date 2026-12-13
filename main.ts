@@ -610,6 +610,13 @@ function rawValue(p: Protocol): number {
   return a + b * Math.log(Math.max(1, p.tvl_usd)) + c * changeOf(p) + d * Math.log(yearsOnRecord(p, asOfMs));
 }
 
+// The board's only primary partition: still-to-come (0) then already trading
+// (1). The published category offset lives inside block 0's value, not in the
+// block identity.
+function blockOf(p: Protocol): 0 | 1 {
+  return hasToken(p) ? 1 : 0;
+}
+
 const safePre = snapshot.protocols.filter((p) => tierOf(p) === 0);
 const quarantine = snapshot.protocols.filter((p) => tierOf(p) === 1);
 const liveRows = snapshot.protocols.filter((p) => tierOf(p) === 2);
@@ -639,19 +646,17 @@ for (let guard = 0; guard < 200; guard++) {
 
 const rows: BuiltRow[] = snapshot.protocols.map((p) => {
   const tier = tierOf(p);
-  const implied = valueWithOffset(p);
   const age = yearsOnRecord(p, asOfMs);
   const curveLog = a + b * Math.log(Math.max(1, p.tvl_usd));
   const growthFactor = Math.exp(c * changeOf(p));
   const ageFactor = Math.exp(d * Math.log(age));
-  const unrounded = Math.exp(rawValue(p) + tierOffsets[tier]!);
-  const low = clamp(Math.round(unrounded * Math.exp(value.residualQ25)), 1, VALUE_CAP);
-  const high = clamp(Math.round(unrounded * Math.exp(value.residualQ75)), 1, VALUE_CAP);
   return {
     slug: p.slug,
     name: p.name,
     rank: 0,
-    implied_value_usd: implied,
+    // The final value is assigned after the two-block order exists. This
+    // placeholder is never written to the board.
+    implied_value_usd: 0,
     farm_steps: [],
     category: p.category ?? '',
     chains: p.chains.slice(),
@@ -665,33 +670,57 @@ const rows: BuiltRow[] = snapshot.protocols.map((p) => {
     age_years: Math.round(age * 1000) / 1000,
     launch_odds: Math.round(odds.probabilities.get(p.slug)! * 10000) / 10000,
     watchlist: watchSet.has(p.slug),
-    low_usd: low,
-    high_usd: high,
+    low_usd: 0,
+    high_usd: 0,
     derivation: {
       ln_tvl: Math.round(Math.log(Math.max(1, p.tvl_usd)) * 10000) / 10000,
       curve_usd: Math.round(Math.exp(curveLog)),
       growth_factor: Math.round(growthFactor * 10000) / 10000,
       age_factor: Math.round(ageFactor * 10000) / 10000,
       tier_factor: Math.round(Math.exp(tierOffsets[tier]!) * 10000) / 10000,
-      low_usd: low,
-      high_usd: high,
-      formula: `exp(${a.toFixed(4)} + ${b.toFixed(4)} ln(${Math.round(p.tvl_usd)}) + ${c.toFixed(4)} x ${changeOf(p).toFixed(4)} + ${d.toFixed(4)} ln(${age.toFixed(3)}) + ${tierOffsets[tier]!.toFixed(4)}) = ${money(implied)}`,
+      low_usd: 0,
+      high_usd: 0,
+      formula: '',
     },
     economics: economicsFor(p, 0, odds.probabilities.get(p.slug)!, watchSet.has(p.slug)),
   };
 });
 
+// WHY this is a two-block sort, not a three-tier sort (13 Dec 2026): the
+// contract is "every tokenless protocol above every traded-token protocol",
+// then the published formula inside each block. The tier offsets are part of
+// that published formula (they separate venue/wrapper rows from safe pre-token
+// rows without changing the fit), but they do not create a third block: every
+// row is either still-to-come or already trading, and Block B begins only after
+// Block A ends.
 rows.sort((left, right) => {
-  const gl = left.has_token ? 2 : left.tier;
-  const gr = right.has_token ? 2 : right.tier;
-  if (gl !== gr) return gl - gr;
-  if (left.implied_value_usd !== right.implied_value_usd) return right.implied_value_usd - left.implied_value_usd;
+  const leftBlock = blockOf(bySlug.get(left.slug)!);
+  const rightBlock = blockOf(bySlug.get(right.slug)!);
+  if (leftBlock !== rightBlock) return leftBlock - rightBlock;
+  const leftValue = valueWithOffset(bySlug.get(left.slug)!);
+  const rightValue = valueWithOffset(bySlug.get(right.slug)!);
+  if (leftValue !== rightValue) return rightValue - leftValue;
   return left.slug < right.slug ? -1 : left.slug > right.slug ? 1 : 0;
 });
+
+// Values are re-derived from the formula after ordering; no board value is
+// copied from the pre-sort rows or from an earlier artifact.
 rows.forEach((row, index) => {
+  const p = bySlug.get(row.slug)!;
+  const implied = valueWithOffset(p);
+  const unrounded = Math.exp(rawValue(p) + tierOffsets[row.tier]!);
+  const low = clamp(Math.round(unrounded * Math.exp(value.residualQ25)), 1, VALUE_CAP);
+  const high = clamp(Math.round(unrounded * Math.exp(value.residualQ75)), 1, VALUE_CAP);
   row.rank = index + 1;
-  row.economics = economicsFor(bySlug.get(row.slug)!, row.rank, row.launch_odds, row.watchlist);
-  row.farm_steps = farmSteps(bySlug.get(row.slug)!, row.economics);
+  row.implied_value_usd = implied;
+  row.low_usd = low;
+  row.high_usd = high;
+  row.derivation.low_usd = low;
+  row.derivation.high_usd = high;
+  row.derivation.formula =
+    `exp(${a.toFixed(4)} + ${b.toFixed(4)} ln(${Math.round(p.tvl_usd)}) + ${c.toFixed(4)} x ${changeOf(p).toFixed(4)} + ${d.toFixed(4)} ln(${yearsOnRecord(p, asOfMs).toFixed(3)}) + ${tierOffsets[row.tier]!.toFixed(4)}) = ${money(implied)}`;
+  row.economics = economicsFor(p, row.rank, row.launch_odds, row.watchlist);
+  row.farm_steps = farmSteps(p, row.economics);
 });
 
 const ranksOk = rows.every((row, index) => row.rank === index + 1);
@@ -701,6 +730,8 @@ const ledgerCount = new Set(rows.map((row) => row.slug)).size;
 const ledgerOk = ledgerCount === snapshot.protocols.length && rows.length === snapshot.protocols.length;
 const top20Offenders = rows.slice(0, 20).filter((row) => row.tier !== 0).length;
 const firstLive = rows.findIndex((row) => row.has_token);
+const twoBlockOk = firstLive < 0 || rows.slice(firstLive).every((row) => row.has_token);
+const formulaOk = rows.every((row) => row.implied_value_usd === valueWithOffset(bySlug.get(row.slug)!));
 const preToken = rows.filter((row) => !row.has_token).length;
 const safeCount = rows.filter((row) => row.tier === 0).length;
 const quarantineCount = rows.filter((row) => row.tier === 1).length;
@@ -715,7 +746,8 @@ if (!monotone) issues.push('implied value rises with rank');
 if (!watchlistCovered) issues.push('watchlist is not covered');
 if (!ledgerOk) issues.push('ledger does not account for every protocol once');
 if (top20Offenders > 0) issues.push(`${top20Offenders} of the top 20 rows are not safe pre-token rows`);
-if (firstLive >= 0 && rows.slice(firstLive).some((row) => !row.has_token)) issues.push('a pre-token row follows a live-token row');
+if (!twoBlockOk) issues.push('a tokenless row follows a traded-token row');
+if (!formulaOk) issues.push('a board value differs from the published formula recomputation');
 if (!stepsOk) issues.push('a farm plan is malformed');
 if (distinctValues <= 1) issues.push('all implied values are equal');
 if (issues.length > 0) {

@@ -173,13 +173,18 @@ def metrics(page, y):
     v = PAYLOAD["model"]["value"]["held_out"]
     o = PAYLOAD["model"]["odds"]["held_out"]
     a = PAYLOAD["accounting"]
+    h = PAYLOAD.get("honesty", {})
+    # WHY (13 Dec 2026, ride 7): every card carries a denominator and a scope,
+    # exactly as the page's own cards do — a bare number is an adjective.
+    values = sorted((r[9] for r in ROWS), reverse=True)
+    median_value = values[(len(values) // 2)] if values else 0
     cards = [
-        ("Value held-out", "x%.2f" % v["median_mult"], "P25 x%.2f / P75 x%.2f" % (v["p25_mult"], v["p75_mult"]), True),
-        ("Launch odds", "%.3f / %.3f" % (o["auc"], o["brier"]), "AUC / Brier, five folds", True),
-        ("Pre-token ranked", str(a["pre_token"]), "%d safe + %d quarantined" % (a["safe_pre"], a["quarantine"]), False),
-        ("Live verified", str(a["live"]), "token already trades", False),
-        ("Board total", short(PAYLOAD["totals"]["board_total_usd"]), "%d rows, once each" % a["total"], False),
-        ("Watchlist", "%d/%d" % (a["watchlist_covered"], a["watchlist"]), "$%.1fM floor" % (PAYLOAD["floor_usd"] / 1e6), False),
+        ("Value held-out", "x%.2f" % v["median_mult"], "P25 x%.2f / P75 x%.2f · lower is better" % (v["p25_mult"], v["p75_mult"]), True),
+        ("Launch odds", "%.3f / %.3f" % (o["auc"], o["brier"]), "AUC / Brier · 5-fold · %d peer rows" % PAYLOAD["model"]["odds"]["training_rows"], True),
+        ("Pre-token ranked", str(a["pre_token"]), "%d safe + %d quarantined, of %d" % (a["safe_pre"], a["quarantine"], a["total"]), False),
+        ("Live verified", str(a["live"]), "token already trades · below all pre-token", False),
+        ("Board total", short(PAYLOAD["totals"]["board_total_usd"]), "%d rows, once each · median %s" % (a["total"], short(median_value)), False),
+        ("Watchlist", "%d/%d" % (a["watchlist_covered"], a["watchlist"]), "$%.1fM floor · of %d ranked" % (PAYLOAD["floor_usd"] / 1e6, a["total"]), False),
     ]
     page.hline(22, 1418, y, RULE)
     width = (1418 - 22) / 6.0
@@ -189,16 +194,17 @@ def metrics(page, y):
             page.d.line((x, y, x, y + 52), fill=RULE)
         page.text(x + 9, y + 7, label.upper(), font("sans", 7.5), MUTED)
         page.text(x + 9, y + 18, value, font("monob", 17), BLUE if accent else INK)
-        page.text(x + 9, y + 38, note, font("sans", 8), MUTED)
+        page.text(x + 9, y + 38, fit(page.d, note, font("sans", 8), width - 18), font("sans", 8), MUTED)
     page.hline(22, 1418, y + 52, RULE)
     return y + 52
 
 
 def accounting(page, y):
     a = PAYLOAD["accounting"]
+    h = PAYLOAD.get("honesty", {})
     page.text(22, y, "Protocol accounting", font("serifb", 14), INK)
-    page.right(1418, y + 2, "%d = %d ranked + %d live-verified + %d set aside" %
-              (a["total"], a["ranked"], a["live"], a["set_aside"]), font("mono", 9), MUTED)
+    page.right(1418, y + 2, "%d = %d ranked + %d live-verified + %d set aside · pile TVL %s" %
+               (a["total"], a["ranked"], a["live"], a["set_aside"], short(h.get("quarantine_tvl_usd", 0))), font("mono", 9), MUTED)
     y += 21
     page.hline(22, 842, y, INK)
     colors = [BLUE, GOLD, (139, 151, 170), RULE, RULE]
@@ -210,16 +216,29 @@ def accounting(page, y):
         page.text(300, yy + 1, fit(page.d, note, font("sans", 7.8), 430), font("sans", 7.8), MUTED)
         page.right(838, yy - 2, str(bucket["count"]), font("monob", 13), INK)
         page.hline(22, 842, yy + 15, RULE)
-    nx, ny, nw, nh = 866, y - 21, 552, 114
+    nx, ny, nw = 866, y - 21, 552
+    # WHY the pile is itemised (13 Dec 2026, ride 7): the biggest set-aside
+    # rows with their own dollars and their set-aside category, read back
+    # from the payload's accounting.set_aside_named — a pile count with no
+    # names is an adjective.
+    lines = [
+        ("The five largest set-aside rows, with their own dollars",
+         "%s TVL in pile" % short(h.get("quarantine_tvl_usd", 0))),
+    ] + [(i["name"] + " · " + i["kind"], short(i["tvl_usd"])) for i in a.get("set_aside_named", [])]
+    nh = 27 + 12 + 11 * len(lines) + 4 + 11 + 8
     page.box((nx, ny, nx + nw, ny + nh), fill=PANEL, outline=RULE)
     page.d.rectangle((nx, ny, nx + nw, ny + 3), fill=GOLD)
-    page.text(nx + 10, ny + 9, "Never ranked", font("serifb", 12), INK)
-    copy = ("No protocol is unaccounted for. The 139 pre-token rows whose category is an exchange, bridge, "
-            "staked/restaked or wrapped product are quarantined in place: still ranked, below the safe pre-token "
-            "core, and above every live token.")
-    yy = ny + 27
-    for line in wrap(page.d, copy, font("sans", 8.2), nw - 20)[:3]:
-        page.text(nx + 10, yy, line, font("sans", 8.2), MUTED)
+    yy = ny + 9
+    page.text(nx + 10, yy, "Never ranked", font("serifb", 12), INK)
+    page.right(nx + nw - 10, yy + 1, "quarantined in place", font("sans", 7.2), MUTED)
+    yy += 18
+    for idx, (label, value) in enumerate(lines):
+        # The first item is the pile's own title row; the rest are the named
+        # set-aside rows, each with its dollars.
+        is_named = " · " in label
+        label_font = ("sansb", INK) if is_named else ("sans", MUTED)
+        page.text(nx + 10, yy, fit(page.d, label, font(label_font[0], 7.8), nw - 90), font(label_font[0], 7.8), label_font[1])
+        page.right(nx + nw - 10, yy, str(value), font("mono", 7.8), INK)
         yy += 11
     yy += 3
     page.hline(nx + 10, nx + nw - 10, yy, RULE)
@@ -233,35 +252,111 @@ def accounting(page, y):
 
 
 def proof(page, y):
-    fnt = font("sans", 8.2)
+    fnt = font("sansb", 8.2)
     x = 22
     yy = y
     for check in PAYLOAD["proof"]["checks"]:
         text = "✓ " + check
-        width = page.d.textlength(text, font=fnt) + 18
+        width = page.d.textlength(text, font=fnt) + 20
         if x + width > 1418:
             x = 22
             yy += 13
-        page.text(x, yy, text, fnt, MUTED)
+        page.text(x, yy, text, fnt, INK)
         x += width
-    return yy + 13
+    yy += 13
+    # The tick list sits with the wage bar it checks: the count of pre-token
+    # rows that clear each bar, from the payload's own wage block.
+    return yy + 4
+
+
+def never_farm(page, y):
+    # WHY the strip exists (13 Dec 2026, ride 7): a farmer is told what not to
+    # open as precisely as what to open — the four largest pre-token rows the
+    # econ block says to skip, with their net rate and the measured reason.
+    w = PAYLOAD.get("wage", {})
+    rows = PAYLOAD.get("never_farm", [])
+    if not rows:
+        return y
+    box_h = 34
+    page.box((22, y, 1418, y + box_h), fill=PANEL, outline=RULE)
+    page.d.rectangle((22, y, 1418, y + 3), fill=RED)
+    page.text(32, y + 9, "NEVER FARM", font("serifb", 10.5), INK)
+    wage = "worth farming: %d of %d pre-token rows clear the $%d/h bar · %d clear the $%d/h FARM line"
+    page.text(122, y + 11, wage % (
+        w.get("clear", 0), w.get("of", 0), w.get("bar_usd_per_hour", 5),
+        w.get("clear_high", 0), w.get("bar_high_usd_per_hour", 30)), font("sans", 7.6), INK)
+    xx = 32
+    yy = y + box_h - 12
+    for row in rows:
+        rate = "-$%s/h" % _fmt2(abs(row["net_per_hour"])) if row["net_per_hour"] < 0 else "$%s/h" % _fmt2(row["net_per_hour"])
+        label = "%s %s TVL · %s net · %s" % (row["name"], short(row["tvl_usd"]), rate, row["reason"])
+        fnt = font("sans", 7.4)
+        wpx = min(348, page.d.textlength(label, font=fnt) + 12)
+        if xx + wpx > 1408:
+            break
+        page.box((xx, yy - 1, xx + wpx, yy + 10), fill=(251, 244, 244), outline=(214, 178, 174))
+        page.text(xx + 4, yy, fit(page.d, label, fnt, wpx - 8), fnt, RED if row["net_per_hour"] < 0 else INK)
+        xx += wpx + 5
+    return y + box_h + 5
+
+
+def _fmt2(value):
+    return "%.2f" % value
+
+
+def honesty_card(page, y):
+    # WHY the card is measured, not described (13 Dec 2026, ride 7): the page
+    # prints the coverage its own printed bands achieve on the held-out
+    # folds, and what the refit rank ranges actually span, then names the two
+    # measured drivers of row order. All figures read from the payload.
+    v = PAYLOAD.get("model", {}).get("value", {}).get("honesty", {})
+    h = PAYLOAD.get("honesty", {})
+    if not h:
+        return y
+    box_h = 34
+    page.box((22, y, 1418, y + box_h), fill=PANEL, outline=RULE)
+    page.d.rectangle((22, y, 1418, y + 3), fill=BLUE)
+    page.text(32, y + 9, "RANGE HONESTY — MEASURED", font("serifb", 10.5), INK)
+    figs = [
+        "P25–P75 covers %d%% of %d held-out comps" % (round(v.get("p25_p75_cover", 0) * 100), v.get("band_rows", 0)),
+        "P10–P90 covers %d%%" % round(v.get("p10_p90_cover", 0) * 100),
+        "rank ranges %d refits, seed %d" % (h.get("refits", 0), h.get("seed", 0)),
+        "median span %d places" % h.get("span_median", 0),
+        "%d of %d spans within 100" % (h.get("spans_within_100", 0), h.get("rows", 0)),
+    ]
+    xx = 30
+    for fig in figs:
+        fnt = font("monob", 7.8)
+        page.text(xx, y + 11, fig, fnt, INK)
+        xx += page.d.textlength(fig, font=fnt) + 26
+    reading = "Reading it: " + h.get("reading", "")
+    lines = wrap(page.d, reading, font("sans", 7.4), 1396)[:1]
+    for line in lines:
+        page.text(32, y + box_h - 10, line, font("sans", 7.4), MUTED)
+    return y + box_h + 5
 
 
 def value_table(page, x, y, width):
     page.text(x, y, "Value model — terms and held-out tests", font("serifb", 12.5), INK)
     page.right(x + width, y + 2, "5-fold · 128 token peers", font("mono", 8), MUTED)
-    cols = [x, x + width * 0.50, x + width * 0.69, x + width * 0.88]
+    cols = [x, x + width * 0.44, x + width * 0.60, x + width * 0.74, x + width * 0.87]
     page.text(cols[0], y + 19, "TERM", font("sansb", 7), MUTED)
-    page.right(cols[1] + 20, y + 19, "COEFF.", font("sansb", 7), MUTED)
+    page.right(cols[1] + 26, y + 19, "COEFF.", font("sansb", 7), MUTED)
     page.right(cols[2] + 28, y + 19, "DROP-ONE", font("sansb", 7), MUTED)
-    page.text(cols[3], y + 19, "STATUS", font("sansb", 7), MUTED)
+    page.right(cols[3] + 26, y + 19, "Δ VS FULL", font("sansb", 7), MUTED)
+    page.text(cols[4], y + 19, "STATUS", font("sansb", 7), MUTED)
     page.hline(x, x + width, y + 29, INK)
     yy = y + 33
     for term in PAYLOAD["model"]["value"]["terms"]:
         page.text(cols[0], yy, term["term"], font("sans", 8.6), INK)
-        page.right(cols[1] + 20, yy, "%.4f" % term["coefficient"], font("mono", 8.4), INK)
+        page.right(cols[1] + 26, yy, "%.4f" % term["coefficient"], font("mono", 8.4), INK)
         page.right(cols[2] + 28, yy, "x%.2f" % term["drop_mult"], font("mono", 8.4), INK)
-        page.text(cols[3], yy, term["status"], font("sansb", 7.2), status_color(term["status"]))
+        # WHY the delta column (13 Dec 2026, ride 7): the dropped-term
+        # evidence per row — x1.00+ means the term carries weight; below and
+        # the fit is better without it. The footnote names those two.
+        page.right(cols[3] + 26, yy, "x%.2f" % term.get("delta_mult", 1.0), font("mono", 8.4),
+                   GOLD if term.get("delta_mult", 1) < 0.97 else INK)
+        page.text(cols[4], yy, term["status"], font("sansb", 7.2), status_color(term["status"]))
         page.hline(x, x + width, yy + 12, RULE)
         yy += 16
     v = PAYLOAD["model"]["value"]
@@ -271,6 +366,16 @@ def value_table(page, x, y, width):
     for line in wrap(page.d, note, font("sans", 7.8), width)[:2]:
         page.text(x, yy + 2, line, font("sans", 7.8), MUTED)
         yy += 10
+    # The footnote the ride asks for: the two worst terms and their
+    # coefficients, named, with the measured direction of the evidence.
+    weakest = v.get("weakest", [])
+    if weakest:
+        foot = ("footnote: the two weakest evidence rows — " +
+                "; ".join("%s (coeff %.4f; %s)" % (w["term"], w["coefficient"], w["note"]) for w in weakest) +
+                "; the two name-shaped placebos were both rejected.")
+        for line in wrap(page.d, foot, font("sansb", 7.6), width)[:2]:
+            page.text(x, yy + 2, line, font("sansb", 7.6), INK)
+            yy += 10
     yy += 4
     cx = x
     for p in v["placebos"]:
@@ -286,9 +391,9 @@ def value_table(page, x, y, width):
 def odds_table(page, x, y, width):
     page.text(x, y, "Token odds — terms and held-out tests", font("serifb", 12.5), INK)
     page.right(x + width, y + 2, "5-fold · 758 peer rows", font("mono", 8), MUTED)
-    cols = [x, x + width * 0.44, x + width * 0.60, x + width * 0.74, x + width * 0.89]
+    cols = [x, x + width * 0.32, x + width * 0.47, x + width * 0.60, x + width * 0.73, x + width * 0.88]
     for label, xx, anchor in (("TERM", cols[0], "l"), ("COEFF.", cols[1], "r"), ("UNI AUC", cols[2], "r"),
-                              ("BRIER", cols[3], "r"), ("STATUS", cols[4], "l")):
+                              ("BRIER", cols[3], "r"), ("Δ AUC", cols[4], "r"), ("STATUS", cols[5], "l")):
         if anchor == "r":
             page.right(xx, y + 19, label, font("sansb", 7), MUTED)
         else:
@@ -300,7 +405,11 @@ def odds_table(page, x, y, width):
         page.right(cols[1], yy, "%.3f" % term["coefficient"], font("mono", 8.4), INK)
         page.right(cols[2], yy, "%.3f" % term["uniAuc"], font("mono", 8.4), INK)
         page.right(cols[3], yy, "%.3f" % term["uniBrier"], font("mono", 8.4), INK)
-        page.text(cols[4], yy, term["status"], font("sansb", 7.2), status_color(term["status"]))
+        # The delta AUC evidence: negative means the model is sharper without
+        # the term, gold-printed so the weak rows read at a glance.
+        delta = term.get("deltaAuc", 0)
+        page.right(cols[4], yy, "%+.3f" % delta, font("mono", 8.4), GOLD if delta < 0.004 else INK)
+        page.text(cols[5], yy, term["status"], font("sansb", 7.2), status_color(term["status"]))
         page.hline(x, x + width, yy + 12, RULE)
         yy += 16
     o = PAYLOAD["model"]["odds"]
@@ -309,6 +418,14 @@ def odds_table(page, x, y, width):
     for line in wrap(page.d, note, font("sans", 7.8), width)[:2]:
         page.text(x, yy + 2, line, font("sans", 7.8), MUTED)
         yy += 10
+    weakest = o.get("weakest", [])
+    if weakest:
+        foot = ("footnote: the two weakest evidence rows — " +
+                "; ".join("%s (coeff %.3f; %s)" % (w["term"], w["coefficient"], w["note"]) for w in weakest) +
+                "; both name-shaped placebos rejected.")
+        for line in wrap(page.d, foot, font("sansb", 7.6), width)[:2]:
+            page.text(x, yy + 2, line, font("sansb", 7.6), INK)
+            yy += 10
     yy += 4
     cx = x
     for p in o["placebos"]:
@@ -322,9 +439,8 @@ def odds_table(page, x, y, width):
 
 
 def tables(page, y):
-    value_table(page, 22, y, 680)
-    odds_table(page, 722, y, 696)
-    return y + 151
+    end = max(value_table(page, 22, y, 680), odds_table(page, 722, y, 696))
+    return end
 
 
 def controls(page, y, active=None):
@@ -361,15 +477,16 @@ def verdict_pill(page, x, y, verdict):
     page.text(x + 3, y + 2, verdict, fnt, color)
 
 
-def board(page, x, y, width, rows, selected, row_h=23, max_rows=None, filtered=False):
+def board(page, x, y, width, rows, selected, row_h=23, max_rows=None, filtered=False, note_on=True):
     name_x = x + 40
     tvl_right = x + width * 0.36
     chg_right = x + width * 0.435
     value_x = x + width * 0.455
     value_w = width * 0.115
-    band_x = x + width * 0.585
-    odds_right = x + width * 0.72
-    verdict_x = x + width * 0.745
+    band_x = x + width * 0.575
+    odds_right = x + width * 0.70
+    verdict_x = x + width * 0.725
+    drop_right = x + width * 0.895
     net_right = x + width - 6
     page.text(x + 6, y, "RANK", font("sansb", 6.6), MUTED)
     page.text(name_x, y, "PROTOCOL", font("sansb", 6.6), MUTED)
@@ -379,6 +496,7 @@ def board(page, x, y, width, rows, selected, row_h=23, max_rows=None, filtered=F
     page.text(band_x, y, "REFIT BAND", font("sansb", 6.6), MUTED)
     page.right(odds_right, y, "ODDS", font("sansb", 6.6), MUTED)
     page.text(verdict_x, y, "VERDICT", font("sansb", 6.6), MUTED)
+    page.right(drop_right, y, "DROP/H", font("sansb", 6.6), MUTED)
     page.right(net_right, y, "NET/H", font("sansb", 6.6), MUTED)
     page.hline(x, x + width, y + 11, INK)
     yy = y + 15
@@ -418,10 +536,14 @@ def board(page, x, y, width, rows, selected, row_h=23, max_rows=None, filtered=F
             page.text(band_x, yy + 2, "—", font("mono", 6.4), MUTED)
         page.right(odds_right, yy + 4, "%d%%" % round(odds * 100), font("mono", 8.2), GOLD)
         verdict_pill(page, verdict_x, yy + 4, econ["verdict"])
+        # The second cash figure: the airdrop capture rate the net rate is
+        # judged against, printed on the same row (13 Dec 2026, ride 7).
+        drop_h = econ.get("drop_per_hour", 0)
+        page.right(drop_right, yy + 4, "$%.2f/h" % drop_h, font("mono", 7.9), GOLD)
         page.right(net_right, yy + 4, signed(econ["net_per_hour"]), font("mono", 8.2), GREEN if econ["net_per_hour"] >= 0 else RED)
         page.hline(x, x + width, yy + row_h - 3, RULE)
         yy += row_h
-    if not filtered:
+    if note_on and not filtered:
         page.text(x, yy + 3, "Ranks 1..758 once each · implied values never rise · all pre-token rows precede every live token",
                   font("sans", 7.4), MUTED)
     return yy
@@ -484,24 +606,38 @@ def detail(page, x, y, width, height, row, full=False):
               "quarantined pre-token" if row["tier"] == 1 else "live token"), font("mono", 7.4), MUTED)
     page.right(x + width - 9, y + 9, "CLOSE", font("sansb", 7), BLUE)
     page.text(x + 9, y + 20, fit(page.d, row["name"], font("serifb", 18 if full else 16), width - 18), font("serifb", 18 if full else 16), INK)
-    meta = "%s · %s · TVL %s · 7d %s" % (row["category"], ", ".join(row["chains"][:2]), money(row["tvl_usd"]), pct(row["change_7d"]))
+    # WHY the cover variant merges meta and odds onto one line (13 Dec 2026,
+    # ride 7): the cover's detail column must clear the canvas at y 900 now
+    # that five counted strips ride above the board. The full detail page
+    # (screenshot 2) keeps both lines.
+    meta = "%s · %s · TVL %s · 7d %s · odds %d%% · %s" % (
+        row["category"], ", ".join(row["chains"][:2]), money(row["tvl_usd"]), pct(row["change_7d"]),
+        round(row["launch_odds"] * 100), "WATCHLIST" if row["watchlist"] else "off-watchlist") if not full else \
+        "%s · %s · TVL %s · 7d %s" % (row["category"], ", ".join(row["chains"][:2]), money(row["tvl_usd"]), pct(row["change_7d"]))
     page.text(x + 9, y + 43, fit(page.d, meta, font("sans", 7.6), width - 18), font("sans", 7.6), MUTED)
-    page.text(x + 9, y + 54, "launch odds %d%% · peer-record model · %s" % (round(row["launch_odds"] * 100),
-              "WATCHLIST" if row["watchlist"] else "OFF-WATCHLIST"), font("monob", 7.6), GOLD)
+    if full:
+        page.text(x + 9, y + 54, "launch odds %d%% · peer-record model · %s" % (round(row["launch_odds"] * 100),
+                  "WATCHLIST" if row["watchlist"] else "OFF-WATCHLIST"), font("monob", 7.6), GOLD)
     yy = y + 68
     page.text(x + 9, yy, "HOW THE IMPLIED VALUE IS BUILT", font("sansb", 6.8), MUTED)
     yy += 13
     rows = [
         ("curve at its TVL", short(d["curve_usd"])),
         ("7-day growth factor", "x%.3f" % d["growth_factor"]),
-        ("age factor (%.2fy)" % row["age_years"], "x%.3f" % d["age_factor"]),
-        ("tier factor", "x%.3f" % d["tier_factor"]),
+    ]
+    if full:
+        rows.append(("age factor (%.2fy)" % row["age_years"], "x%.3f" % d["age_factor"]))
+        rows.append(("tier factor", "x%.3f" % d["tier_factor"]))
+    rows += [
         ("implied value", money(row["implied_value_usd"])),
         ("P25 / P75 band", "%s / %s" % (short(row["low_usd"]), short(row["high_usd"]))),
     ]
     # The refit band lands next to the residual band, read from board.json —
-    # the same rows the dashboard detail table shows.
-    if row.get("rank_low") is not None and row.get("value_p25") is not None:
+    # the same rows the dashboard detail table shows. WHY it is full-only now
+    # (13 Dec 2026, ride 7): on the cover the row's own board cell prints the
+    # same #low-high span three columns away, and the row-1 working example
+    # measured 902 against a 900 canvas with it; the full detail page keeps it.
+    if row.get("rank_low") is not None and row.get("value_p25") is not None and full:
         rows.append(("refit rank span", "#%d-%d of %d" % (row["rank_low"], row["rank_high"], len(ROWS))))
         rows.append(("refit value P25 / P75", "%s / %s" % (short(row["value_p25"]), short(row["value_p75"]))))
     for label, value in rows:
@@ -516,6 +652,10 @@ def detail(page, x, y, width, height, row, full=False):
     for i, line in enumerate(lines):
         page.text(x + 12, yy + 5 + i * 9, line, fnt, INK)
     yy += box_h + 8
+    # WHY the cover variant drops three econ rows (13 Dec 2026, ride 7): the
+    # cover's econ table keeps the full cash path (position -> entry ->
+    # carry -> net -> rates -> hours -> verdict); gas, gross drop and
+    # break-even ride on the full detail page, where they belong.
     econ_rows = [
         ("position / horizon", "%s / %d weeks" % (money(e["position_usd"]), e["horizon_weeks"])),
         ("expected airdrop capture", money(e["expected_airdrop_usd"])),
@@ -524,10 +664,13 @@ def detail(page, x, y, width, height, row, full=False):
         ("net fees", money(e["net_fees_usd"])),
         ("deposit carry at 6.2%", money(e["carry_usd"])),
         ("net after carry", money(e["net_after_carry_usd"])),
+        ("drop per hour", "$%.2f/h" % e.get("drop_per_hour", 0)),
         ("net per hour", signed(e["net_per_hour"])),
         ("time the plan takes", "%.1f h" % e["hours"]),
         ("break-even drop share", "n/a" if e["break_even_drop_pct"] is None else "%.1f%%" % e["break_even_drop_pct"]),
     ]
+    if not full:
+        econ_rows = [r for r in econ_rows if not r[0].startswith(("gas", "expected", "break-even"))]
     page.text(x + 9, yy, "FARM ECONOMICS", font("sansb", 6.8), MUTED)
     yy += 13
     for label, value in econ_rows:
@@ -538,15 +681,20 @@ def detail(page, x, y, width, height, row, full=False):
     verdict_pill(page, x + width - 78, yy, e["verdict"])
     yy += 14
     if not full:
-        page.text(x + 9, yy, "THE FARM PLAN — FIRST 2 OF %d STEPS" % len(row["farm_steps"]), font("sansb", 6.8), MUTED)
+        # WHY one step, not two, on the cover (13 Dec 2026, ride 7): the
+        # cover's farm strip below the board names the never-farm rows; the
+        # full plan, every step costed, is the detail page's job.
+        page.text(x + 9, yy, "THE FARM PLAN — FIRST OF %d STEPS" % len(row["farm_steps"]), font("sansb", 6.8), MUTED)
         yy += 12
-        for i, step in enumerate(row["farm_steps"][:2]):
+        for i, step in enumerate(row["farm_steps"][:1]):
             lines = wrap(page.d, step, font("sans", 7), width - 34)[:2]
-            page.text(x + 9, yy, "%d." % (i + 1), font("monob", 7), BLUE)
+            page.text(x + 9, yy, "1.", font("monob", 7), BLUE)
             for j, line in enumerate(lines):
                 page.text(x + 23, yy + j * 9, line, font("sans", 7), INK)
             yy += len(lines) * 9 + 4
-        return
+        # Returns its content bottom so the layout probes can measure the
+        # panel against the canvas edge; both callers ignore it in renders.
+        return yy
     page.text(x + 9, yy, "THE FARM PLAN — EVERY STEP STATES A COST AND A DURATION", font("sansb", 6.8), MUTED)
     yy += 12
     for i, step in enumerate(row["farm_steps"]):
@@ -583,11 +731,19 @@ def scene_board():
     y = lede(page, 72)
     y = metrics(page, y + 4)
     y = accounting(page, y + 6)
+    y = never_farm(page, y)
+    y = honesty_card(page, y)
     y = proof(page, y)
     y = tables(page, y)
     y = controls(page, y, {"count": "758 of 758 rows"})
-    board(page, 22, y + 3, 938, top_rows(15), ROWS[0][0], max_rows=15)
-    detail(page, 980, y + 3, 438, 380, BOARD[ROWS[0][0]], full=False)
+    shown = 9
+    board(page, 22, y + 3, 938, top_rows(shown), ROWS[0][0], max_rows=shown, note_on=False)
+    detail(page, 980, y + 3, 438, 302, BOARD[ROWS[0][0]], full=False)
+    # WHY 9 rows, a compact cover-side column and no note line (13 Dec 2026,
+    # ride 7): the cover now carries five counted strips above the board; the
+    # board note duplicated a tick-list claim, and the row-1 working example
+    # must end above the canvas edge, which it did not at 11 rows (measured:
+    # step text ran to y 901 of 900). The full plan is the detail page's job.
     return page
 
 

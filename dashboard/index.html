@@ -46,10 +46,18 @@
             exchange, bridge, staked/restaked or wrapped product are quarantined in place:
             still ranked, below the safe pre-token core, and above every live token.
           </p>
+          <div class="pile-row">
+            <span>The five largest set-aside rows, with their own dollars</span>
+            <b id="pile-tvl">—</b>
+          </div>
+          <div id="set-aside"></div>
           <div id="never"></div>
         </aside>
       </div>
+      <div class="neverfarm" id="never-farm" aria-label="never farm strip"></div>
     </section>
+
+    <section class="honesty" id="honesty" aria-label="range honesty, measured"></section>
 
     <section class="proof" id="proof" aria-label="proof strip"></section>
 
@@ -61,11 +69,12 @@
         </div>
         <table>
           <thead>
-            <tr><th>Term</th><th>Coeff.</th><th>Drop-one</th><th>Status</th></tr>
+            <tr><th>Term</th><th>Coeff.</th><th>Drop-one</th><th>Δ vs full</th><th>Status</th></tr>
           </thead>
           <tbody id="value-terms"></tbody>
         </table>
         <p class="table-note" id="value-note"></p>
+        <p class="table-note footnote" id="value-weakest"></p>
         <div class="chips" id="value-placebos"></div>
       </article>
       <article class="table-card">
@@ -75,11 +84,12 @@
         </div>
         <table>
           <thead>
-            <tr><th>Term</th><th>Coeff.</th><th>Uni AUC</th><th>Brier</th><th>Status</th></tr>
+            <tr><th>Term</th><th>Coeff.</th><th>Uni AUC</th><th>Brier</th><th>Δ AUC</th><th>Status</th></tr>
           </thead>
           <tbody id="odds-terms"></tbody>
         </table>
         <p class="table-note" id="odds-note"></p>
+        <p class="table-note footnote" id="odds-weakest"></p>
         <div class="chips" id="odds-placebos"></div>
       </article>
     </section>
@@ -126,7 +136,7 @@
     <section class="workspace">
       <div class="board-wrap">
         <div class="board-head" aria-hidden="true">
-          <span>Rank</span><span>Protocol</span><span>TVL</span><span>7d</span><span>Implied value</span><span>Refit band</span><span>Odds</span><span>Verdict</span><span>Net/hr</span>
+          <span>Rank</span><span>Protocol</span><span>TVL</span><span>7d</span><span>Implied value</span><span>Refit band</span><span>Odds</span><span>Verdict</span><span>Drop/h</span><span>Net/hr</span>
         </div>
         <div id="board" class="board" role="table" aria-label="ranked protocols"></div>
       </div>

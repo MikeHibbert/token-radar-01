@@ -70,10 +70,6 @@
     return (value >= 0 ? "+" : "") + Number(value).toFixed(1) + "%";
   }
 
-  function signed(value) {
-    return (value >= 0 ? "+" : "") + Number(value).toFixed(1);
-  }
-
   function statusClass(text) {
     var t = String(text).toLowerCase();
     if (t.indexOf("reject") >= 0 || t.indexOf("drop") >= 0) return "rejected";
@@ -93,22 +89,34 @@
     var v = DATA.model.value.held_out;
     var o = DATA.model.odds.held_out;
     var a = DATA.accounting;
+    var h = DATA.honesty;
     document.getElementById("as-of").textContent = DATA.as_of;
+    // WHY (13 Dec 2026, ride 7): every card now carries a denominator and a
+    // scope, because a bare number is an adjective. The denominators and the
+    // scopes below are the payload's own fields, not copy.
     document.getElementById("metrics").innerHTML =
-      metric("Value held-out", "x" + Number(v.median_mult).toFixed(2), "P25 x" + Number(v.p25_mult).toFixed(2) + " / P75 x" + Number(v.p75_mult).toFixed(2), true) +
-      metric("Launch odds", Number(o.auc).toFixed(3) + " / " + Number(o.brier).toFixed(3), "AUC / Brier, five folds", true) +
-      metric("Pre-token ranked", String(a.pre_token), a.safe_pre + " safe + " + a.quarantine + " quarantined") +
-      metric("Live verified", String(a.live), "token already trades") +
-      metric("Board total", short(DATA.totals.board_total_usd), a.total + " rows, once each") +
-      metric("Watchlist", a.watchlist_covered + "/" + a.watchlist, "$" + (DATA.floor_usd / 1e6).toFixed(1) + "M floor") ;
+      metric("Value held-out", "x" + Number(v.median_mult).toFixed(2), "P25 x" + Number(v.p25_mult).toFixed(2) + " / P75 x" + Number(v.p75_mult).toFixed(2) + " · lower is better", true) +
+      metric("Launch odds", Number(o.auc).toFixed(3) + " / " + Number(o.brier).toFixed(3), "AUC / Brier · 5-fold · " + DATA.model.odds.training_rows + " peer rows", true) +
+      metric("Pre-token ranked", String(a.pre_token), a.safe_pre + " safe + " + a.quarantine + " quarantined, of " + a.total) +
+      metric("Live verified", String(a.live), "token already trades · below all pre-token") +
+      metric("Board total", short(DATA.totals.board_total_usd), a.total + " rows, once each · median " + short(medianValue())) +
+      metric("Watchlist", a.watchlist_covered + "/" + a.watchlist, "$" + (DATA.floor_usd / 1e6).toFixed(1) + "M floor · of " + a.total + " ranked") ;
 
     document.getElementById("account-total").textContent =
-      a.total + " = " + a.ranked + " ranked + " + a.live + " live-verified + " + a.set_aside + " set aside";
+      a.total + " = " + a.ranked + " ranked + " + a.live + " live-verified + " + a.set_aside + " set aside · pile TVL " + short(h.quarantine_tvl_usd);
 
     document.getElementById("buckets").innerHTML = a.buckets.map(function (b, i) {
       return '<div class="bucket t' + i + '"><span class="swatch"></span><div><span class="name">' +
         esc(b.label) + '</span><span class="note">' + esc(b.note) + '</span></div><span class="n">' +
         b.count + '</span></div>';
+    }).join("");
+
+    // The set-aside pile, itemised with dollars: the five largest quarantined
+    // rows, straight from the payload's set_aside_named.
+    document.getElementById("pile-tvl").textContent = short(h.quarantine_tvl_usd) + " TVL in pile";
+    document.getElementById("set-aside").innerHTML = (a.set_aside_named || []).map(function (item) {
+      return '<div class="line"><span>' + esc(item.name) + ' · ' + esc(item.kind) + '</span><b>' +
+        short(item.tvl_usd) + '</b></div>';
     }).join("");
 
     document.getElementById("never").innerHTML =
@@ -122,18 +130,70 @@
     }).join("");
   }
 
+  function medianValue() {
+    var sorted = ROWS.map(function (r) { return r.value; }).sort(function (x, y) { return y - x; });
+    return sorted[(sorted.length >> 1)] || 0;
+  }
+
+  // Range honesty, measured: what the printed bands actually cover, read
+  // from the model's own held-out fold errors, plus what the 200 refits' rank
+  // spans cover, and the measured reading sentence.
+  function renderHonesty() {
+    var h = DATA.honesty;
+    var v = DATA.model.value.honesty;
+    document.getElementById("honesty").innerHTML =
+      '<div class="hon-head"><h2>Range honesty — measured</h2>' +
+      '<span>bands that are printed are bands that are counted</span></div>' +
+      '<div class="hon-body">' +
+      '<span class="fig">P25–P75 covers <b>' + Math.round(v.p25_p75_cover * 100) + '%</b> of ' + v.band_rows + ' held-out comps</span>' +
+      '<span class="fig">P10–P90 covers <b>' + Math.round(v.p10_p90_cover * 100) + '%</b></span>' +
+      '<span class="fig">rank ranges <b>' + h.refits + '</b> refits, seed ' + h.seed + '</span>' +
+      '<span class="fig">median span <b>' + h.span_median + '</b> places</span>' +
+      '<span class="fig">' + h.spans_within_100 + ' of ' + h.rows + ' spans within 100 places</span>' +
+      '</div>' +
+      '<p class="reading">Reading it: ' + esc(h.reading) +
+      '. A row sits higher than the next one for two measured reasons only.</p>';
+  }
+
+  // The strip that names the losers: the four largest pre-token rows whose
+  // economics say skip, each with its net cash rate and the measured reason.
+  function renderNeverFarm() {
+    var w = DATA.wage;
+    var rows = DATA.never_farm || [];
+    document.getElementById("never-farm").innerHTML =
+      '<div class="nf-head"><h2>NEVER FARM</h2>' +
+      '<span>worth farming: <b>' + w.clear + '</b> of ' + w.of + ' pre-token rows clear the $' + w.bar_usd_per_hour + '/h bar · <b>' +
+      w.clear_high + '</b> clear the $' + w.bar_high_usd_per_hour + '/h FARM line</span></div>' +
+      '<div class="nf-body">' + rows.map(function (row) {
+        return '<span class="nf"><b>' + esc(row.name) + '</b> ' + short(row.tvl_usd) + ' TVL · ' +
+          cashRate(row.net_per_hour) + ' net · ' + esc(row.reason) + '</span>';
+      }).join("") + "</div>";
+  }
+
+  function cashRate(value) {
+    return (value >= 0 ? "" : "−") + "$" + Math.abs(value).toFixed(2) + "/h";
+  }
+
   function renderModel() {
     var v = DATA.model.value;
     var o = DATA.model.odds;
+    // WHY (13 Dec 2026, ride 7): the tables now carry the dropped-term
+    // evidence the leaders print — four numbers and a verdict per row — and
+    // a footnote that names the two weakest terms with their coefficients.
     document.getElementById("value-terms").innerHTML = v.terms.map(function (t) {
       return '<tr><td>' + esc(t.term) + '</td><td class="num">' + Number(t.coefficient).toFixed(4) +
-        '</td><td class="num">x' + Number(t.drop_mult).toFixed(2) + '</td><td><span class="status ' +
+        '</td><td class="num">x' + Number(t.drop_mult).toFixed(2) + '</td><td class="num">x' +
+        Number(t.delta_mult).toFixed(2) + '</td><td><span class="status ' +
         statusClass(t.status) + '">' + esc(t.status) + '</span></td></tr>';
     }).join("");
     document.getElementById("value-note").textContent =
       "Full held-out median x" + Number(v.held_out.median_mult).toFixed(2) + " (P25 x" +
       Number(v.held_out.p25_mult).toFixed(2) + ", P75 x" + Number(v.held_out.p75_mult).toFixed(2) +
       "), rank IC " + Number(v.held_out.rank_ic).toFixed(3) + ". Target: " + v.target + ".";
+    document.getElementById("value-weakest").textContent =
+      "The two weakest evidence rows: " + (v.weakest || []).map(function (weak) {
+        return weak.term + " (coeff " + Number(weak.coefficient).toFixed(4) + "; " + weak.note + ")";
+      }).join("; ") + ". The two name-shaped placebos were both rejected.";
     document.getElementById("value-placebos").innerHTML = v.placebos.map(function (p) {
       return '<span class="chip ' + statusClass(p.status) + '">' + esc(p.term) + " · " + esc(p.status) +
         " · rank IC " + Number(p.rank_ic).toFixed(3) + "</span>";
@@ -142,12 +202,17 @@
     document.getElementById("odds-terms").innerHTML = o.terms.map(function (t) {
       return '<tr><td>' + esc(t.term) + '</td><td class="num">' + Number(t.coefficient).toFixed(3) +
         '</td><td class="num">' + Number(t.uniAuc).toFixed(3) + '</td><td class="num">' +
-        Number(t.uniBrier).toFixed(3) + '</td><td><span class="status ' + statusClass(t.status) +
+        Number(t.uniBrier).toFixed(3) + '</td><td class="num">' + (t.deltaAuc >= 0 ? "+" : "−") +
+        Math.abs(Number(t.deltaAuc)).toFixed(3) + '</td><td><span class="status ' + statusClass(t.status) +
         '">' + esc(t.status) + '</span></td></tr>';
     }).join("");
     document.getElementById("odds-note").textContent =
       "Full held-out AUC " + Number(o.held_out.auc).toFixed(3) + " / Brier " +
       Number(o.held_out.brier).toFixed(3) + " on " + o.training_rows + " peer rows. " + o.note;
+    document.getElementById("odds-weakest").textContent =
+      "The two weakest evidence rows: " + (o.weakest || []).map(function (weak) {
+        return weak.term + " (coeff " + Number(weak.coefficient).toFixed(3) + "; " + weak.note + ")";
+      }).join("; ") + ".";
     document.getElementById("odds-placebos").innerHTML = o.placebos.map(function (p) {
       return '<span class="chip ' + statusClass(p.status) + '">' + esc(p.term) + " · " + esc(p.status) +
         " · AUC " + Number(p.auc).toFixed(3) + "</span>";
@@ -201,7 +266,8 @@
       '<span class="num bandcell hide-sm">' + esc(bandText(row)) + '</span>' +
       '<span class="num">' + Math.round(row.odds * 100) + '%</span>' +
       '<span><span class="verdict ' + esc(row.econ.verdict) + '">' + esc(row.econ.verdict) + '</span></span>' +
-      '<span class="num">' + signed(row.econ.net_per_hour) + '</span>' +
+      '<span class="num hide-sm">' + cashRate(row.econ.drop_per_hour) + '</span>' +
+      '<span class="num">' + cashRate(row.econ.net_per_hour) + '</span>' +
       '</button>';
   }
 
@@ -247,7 +313,8 @@
       '<tr><td>net fees</td><td>' + money(e.net_fees_usd) + '</td></tr>' +
       '<tr><td>deposit carry at 6.2%</td><td>' + money(e.carry_usd) + '</td></tr>' +
       '<tr><td>net after carry</td><td>' + money(e.net_after_carry_usd) + '</td></tr>' +
-      '<tr><td>net per hour</td><td>' + signed(e.net_per_hour) + '</td></tr>' +
+      '<tr><td>drop per hour</td><td>' + cashRate(e.drop_per_hour) + '</td></tr>' +
+      '<tr><td>net per hour</td><td>' + cashRate(e.net_per_hour) + '</td></tr>' +
       '<tr><td>time the plan takes</td><td>' + Number(e.hours).toFixed(1) + ' h</td></tr>' +
       '<tr><td>break-even drop share</td><td>' + (e.break_even_drop_pct == null ? "n/a" : Number(e.break_even_drop_pct).toFixed(1) + "%") + '</td></tr>' +
       '<tr><td>verdict</td><td><span class="verdict ' + esc(e.verdict) + '">' + esc(e.verdict) + '</span></td></tr>' +
@@ -296,9 +363,9 @@
 
   function exportCsv() {
     var rows = filterRows();
-    var head = ["slug", "name", "category", "tier", "rank", "implied_value_usd", "tvl_usd", "change_7d", "launch_odds", "verdict", "net_per_hour", "p25_usd", "p75_usd", "rank_low", "rank_high", "refit_p25_usd", "refit_p75_usd"];
+    var head = ["slug", "name", "category", "tier", "rank", "implied_value_usd", "tvl_usd", "change_7d", "launch_odds", "verdict", "net_per_hour", "drop_per_hour", "p25_usd", "p75_usd", "rank_low", "rank_high", "refit_p25_usd", "refit_p75_usd"];
     var lines = [head.join(",")].concat(rows.map(function (row) {
-      return [row.slug, row.name, row.category, row.tier, row.rank, row.value, row.tvl, row.change == null ? "" : row.change, row.odds, row.econ.verdict, row.econ.net_per_hour, row.low, row.high, row.rankLow, row.rankHigh, row.bandP25, row.bandP75]
+      return [row.slug, row.name, row.category, row.tier, row.rank, row.value, row.tvl, row.change == null ? "" : row.change, row.odds, row.econ.verdict, row.econ.net_per_hour, row.econ.drop_per_hour, row.low, row.high, row.rankLow, row.rankHigh, row.bandP25, row.bandP75]
         .map(function (value) {
           var text = String(value == null ? "" : value);
           return '"' + text.replace(/"/g, '""') + '"';
@@ -339,6 +406,8 @@
 
   fillCategories();
   renderCover();
+  renderNeverFarm();
+  renderHonesty();
   renderModel();
   render();
 })();

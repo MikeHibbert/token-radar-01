@@ -162,18 +162,85 @@ button { cursor: pointer; }
 .proof {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: 4px 18px;
   padding: 7px 0;
   border-bottom: 1px solid var(--rule);
-  color: var(--muted);
+  /* WHY (13 Dec 2026, ride 7): the self-check row reads as an ink tick list,
+     not grey small print — the ticks carry the same weight as the claims
+     they check, and the list sits between the accounting band and the
+     honesty card it checks. */
+  color: var(--ink);
   font-size: 10px;
+  font-weight: 700;
 }
-.tick { display: inline-flex; align-items: center; gap: 5px; }
+.tick { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
 .tick::before {
   content: "✓";
   color: var(--green);
   font-weight: 700;
 }
+
+.honesty {
+  padding: 9px 0 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.hon-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hon-head h2 { margin: 0; font-family: var(--serif); font-size: 15px; letter-spacing: 0.02em; }
+.hon-head span { color: var(--muted); font-family: var(--mono); font-size: 9.5px; white-space: nowrap; }
+.hon-body {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--blue);
+  font-size: 10.5px;
+}
+.hon-body .fig b { font-family: var(--mono); }
+.reading { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.4; }
+.reading::first-word { font-variant: small-caps; }
+
+.neverfarm {
+  margin-top: 8px;
+  padding: 6px 10px 7px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--red);
+}
+.nf-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.nf-head h2 { margin: 0; font-family: var(--serif); font-size: 12.5px; letter-spacing: 0.03em; }
+.nf-head span { color: var(--muted); font-size: 10px; }
+.nf-head span b { font-family: var(--mono); color: var(--ink); }
+.nf-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+}
+.nf { color: var(--muted); font-size: 9.5px; }
+.nf b { color: var(--ink); }
+.pile-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0 3px;
+  font-size: 9.5px;
+  color: var(--muted);
+}
+.pile-row b { font-family: var(--mono); color: var(--ink); }
 
 .tables {
   display: grid;
@@ -208,6 +275,8 @@ td.mono { font-family: var(--mono); }
 .status.rejected, .status.dropped { color: var(--red); }
 .status.thin { color: var(--gold); }
 .table-note { margin: 5px 0 0; color: var(--muted); font-size: 9.5px; line-height: 1.4; }
+.table-note.footnote { color: var(--ink); }
+.table-note.footnote::before { content: "footnote — "; letter-spacing: 0.06em; text-transform: uppercase; font-size: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .chip {
   padding: 2px 5px;
@@ -273,7 +342,7 @@ td.mono { font-family: var(--mono); }
 .board-wrap { min-width: 0; }
 .board-head, .row {
   display: grid;
-  grid-template-columns: 40px minmax(150px, 1.4fr) 74px 50px minmax(108px, 1.15fr) minmax(96px, 0.95fr) 50px 74px 62px;
+  grid-template-columns: 40px minmax(146px, 1.35fr) 72px 48px minmax(100px, 1.08fr) minmax(90px, 0.92fr) 46px 70px 62px 62px;
   gap: 7px;
   align-items: center;
 }

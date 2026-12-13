@@ -415,3 +415,5 @@ footer {
   .row { grid-template-columns: 34px minmax(130px, 1fr) 72px; gap: 4px 7px; }
   .row .hide-sm { display: none; }
 }
+.header-panels{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
+.hpanel{flex:1 1 220px;border:1px solid #d8dde5;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.5;background:#fff}

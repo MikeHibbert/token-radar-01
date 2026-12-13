@@ -232,6 +232,84 @@ def accounting(page, y):
     return max(y + 103, ny + nh) + 5
 
 
+def _quantile(values, q):
+    if not values:
+        return None
+    ordered = sorted(values)
+    pos = (len(ordered) - 1) * q
+    low = int(math.floor(pos))
+    frac = pos - low
+    if low + 1 >= len(ordered):
+        return ordered[low]
+    return ordered[low] + frac * (ordered[low + 1] - ordered[low])
+
+
+def _status_class(text):
+    text = str(text).lower()
+    if "reject" in text or "drop" in text:
+        return "rejected"
+    if "thin" in text:
+        return "thin"
+    if "kept" in text:
+        return "kept"
+    return ""
+
+
+def _kept_of(terms):
+    """Count a term as kept when its status says kept, thin included, and report thin separately."""
+    if not isinstance(terms, list):
+        return None
+    kept = 0
+    thin = 0
+    for term in terms:
+        status = str(term.get("status", "")).lower()
+        if "kept" in status:
+            kept += 1
+            if "thin" in status:
+                thin += 1
+    return kept, thin, len(terms)
+
+
+def panels(page, y):
+    """The four calibration panels, computed only from the payload the page reads.
+
+    These mirror renderHeaderPanels in dashboard/app.js one for one, so the
+    screenshot and the source cannot disagree about a number.
+    """
+    a = PAYLOAD["accounting"]
+    cover = "%d of %d" % (a["watchlist_covered"], a["watchlist"])
+    vt = _kept_of(PAYLOAD["model"]["value"]["terms"])
+    ot = _kept_of(PAYLOAD["model"]["odds"]["terms"])
+    # The band is the value model's own held-out spread, the only range this
+    # snapshot supports. A multiple of TVL taken across all 758 rows mixes live
+    # tokens (priced at their market cap) with pre-token ones and says nothing.
+    ho = PAYLOAD["model"]["value"]["held_out"]
+    ranks = [row[11] for row in ROWS if isinstance(row[11], (int, float))]
+    band = "median x%.2f" % ho["median_mult"]
+    band_note = "P25 x%.2f · P75 x%.2f · rank IC %.3f, five folds" % (
+        ho["p25_mult"], ho["p75_mult"], ho["rank_ic"])
+    cells = [
+        ("WATCHLIST COVERED", cover, "every watchlist slug is on the board"),
+        ("TERMS KEPT", "value %d of %d" % (vt[0], vt[2]) if vt else "unavailable",
+         ("%d thin · odds %d of %d" % (vt[1], ot[0], ot[2])) if (vt and ot) else "unavailable"),
+        ("HELD-OUT BAND", band, band_note),
+        ("CHECKSUM", "%s · %d rows" % (PAYLOAD["as_of"], len(ROWS)),
+         "#%d-#%d · watchlist %d" % (min(ranks), max(ranks), a["watchlist"]) if ranks else ""),
+    ]
+    height = 46
+    page.hline(22, 1418, y, RULE)
+    width = (1418 - 22) / 4.0
+    for i, (label, big, note) in enumerate(cells):
+        x = 22 + i * width
+        if i:
+            page.d.line((x, y, x, y + height), fill=RULE)
+        page.text(x + 9, y + 6, label, font("sansb", 6.8), MUTED)
+        page.text(x + 9, y + 17, big, font("monob", 12), BLUE if i in (0, 2) else INK)
+        page.text(x + 9, y + 33, fit(page.d, note, font("sans", 7.2), width - 18), font("sans", 7.2), MUTED)
+    page.hline(22, 1418, y + height, RULE)
+    return y + height
+
+
 def proof(page, y):
     fnt = font("sans", 8.2)
     x = 22
@@ -569,10 +647,11 @@ def scene_board():
     y = lede(page, 72)
     y = metrics(page, y + 4)
     y = accounting(page, y + 6)
-    y = proof(page, y)
+    y = panels(page, y + 4)
+    y = proof(page, y + 2)
     y = tables(page, y)
     y = controls(page, y, {"count": "758 of 758 rows"})
-    board(page, 22, y + 3, 938, top_rows(15), ROWS[0][0], max_rows=15)
+    board(page, 22, y + 3, 938, top_rows(13), ROWS[0][0], max_rows=13)
     detail(page, 980, y + 3, 438, 380, BOARD[ROWS[0][0]], full=False)
     return page
 

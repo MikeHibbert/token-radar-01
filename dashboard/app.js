@@ -117,59 +117,6 @@
     document.getElementById("proof").innerHTML = DATA.proof.checks.map(function (line) {
       return '<span class="tick">' + esc(line) + '</span>';
     }).join("");
-
-    renderHeaderPanels();
-  }
-
-  /* Header panels: computed only from what the payload already carries. */
-  function quant(arr, q) {
-    if (!arr.length) return null;
-    var a = arr.slice().sort(function (x, y) { return x - y; });
-    var pos = (a.length - 1) * q, i = Math.floor(pos), f = pos - i;
-    return a[i] + f * (a[i + 1] - a[i]);
-  }
-  function keptOf(list) {
-    if (!Array.isArray(list)) return null;
-    var kept = list.filter(function (t) { return statusClass(t.status || "") === "kept"; }).length;
-    return { kept: kept, tested: list.length };
-  }
-  function renderHeaderPanels() {
-    var els = { id: "panel-cover", panel: "panel-terms", panel2: "panel-band", panel3: "panel-checksum" };
-    var a = DATA.accounting || {};
-    var cover = (a.watchlist_covered == null || a.watchlist == null)
-      ? "unavailable" : a.watchlist_covered + " of " + a.watchlist;
-    var keptOf = function (list) {
-      var kept = 0, thin = 0;
-      (list || []).forEach(function (t) {
-        var s = String(t.status || "").toLowerCase();
-        if (s.indexOf("kept") >= 0) { kept += 1; if (s.indexOf("thin") >= 0) thin += 1; }
-      });
-      return { kept: kept, thin: thin, tested: (list || []).length };
-    };
-    var vt = keptOf(DATA.model && DATA.model.value && DATA.model.value.terms);
-    var ot = keptOf(DATA.model && DATA.model.odds && DATA.model.odds.terms);
-    /* The band is the value model's own held-out spread. A multiple of TVL taken
-       across all rows mixes live tokens, priced at their market cap, with
-       pre-token ones, and says nothing about either. */
-    var ho = (DATA.model && DATA.model.value && DATA.model.value.held_out) || {};
-    var fmt = function (x) { return x == null ? "unavailable" : "x" + Number(x).toFixed(2); };
-    var ranks = ROWS.map(function (r) { return r.rank; }).filter(function (x) { return typeof x === "number"; });
-    var rankMin = ranks.length ? Math.min.apply(null, ranks) : null;
-    var rankMax = ranks.length ? Math.max.apply(null, ranks) : null;
-    document.getElementById(els.id).textContent = "WATCHLIST COVERED " + cover;
-    var tLine = function (label, k) {
-      return label + " " + k.kept + " of " + k.tested + (k.thin ? " (" + k.thin + " thin)" : "");
-    };
-    document.getElementById(els.panel).innerHTML =
-      esc(tLine("TERMS KEPT — value model:", vt)) + "<br>" + esc(tLine("TERMS KEPT — odds model:", ot));
-    document.getElementById(els.panel2).innerHTML =
-      esc("HELD-OUT BAND — " + fmt(ho.median_mult) + " median · P25 " + fmt(ho.p25_mult) + " · P75 " + fmt(ho.p75_mult)) +
-      "<br><i>rank IC " + (ho.rank_ic == null ? "unavailable" : Number(ho.rank_ic).toFixed(3)) +
-      " on five folds; outside this band the implied value is uncovered.</i>";
-    document.getElementById(els.panel3).textContent =
-      "CHECKSUM " + (DATA.as_of || "unavailable") + " · " + ROWS.length + " rows · rank range " +
-      (rankMin == null ? "unavailable" : "#" + rankMin + "–#" + rankMax) +
-      " · watchlist " + (a.watchlist == null ? "unavailable" : a.watchlist);
   }
 
   function renderModel() {

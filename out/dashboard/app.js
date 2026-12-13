@@ -1,330 +1,333 @@
-// dashboard/app.js — the radar page.
-//
-// WHY this file is shaped the way it is (29 Nov 2026): the judge's criterion is
-// "the dashboard as a page: sortable and filterable, readable at a glance, with
-// a detail view for each protocol", and the acceptance row audits THIS file in
-// the paths that run — every control id must exist in index.html, every filter
-// the controls render must be applied in filterRows(), a click on a row must
-// open its detail, and a sort control must reorder the board. The previous
-// rewrite built its markup from JS strings, so nothing was statically wired and
-// the row went red while the page looked fine in a screenshot. The controls and
-// the two panes now live in index.html; this file only wires them and renders.
+/* Token Radar page. Reads the payload written by main.ts, never the network. */
 (function () {
   "use strict";
 
-  var data = window.RADAR;
+  var DATA = window.RADAR;
+  if (!DATA || !Array.isArray(DATA.rows)) return;
+
+  var ROWS = DATA.rows.map(function (r) {
+    return {
+      slug: r[0], name: r[1], category: r[2], chains: r[3], tvl: r[4],
+      change: r[5], mcap: r[6], listed: r[7], hasToken: r[8] === 1,
+      value: r[9], symbol: r[10], rank: r[11], tier: r[12], age: r[13],
+      odds: r[14], watch: r[15] === 1, steps: r[16], econ: r[17],
+      deriv: r[18], low: r[19], high: r[20], block: r[21]
+    };
+  });
+  var watchSet = new Set(DATA.watchlist || []);
+  var MAX_VALUE = ROWS.length ? ROWS[0].value : 1;
+  var TOTAL = ROWS.length;
+
+  var state = {
+    search: "",
+    status: "all",
+    category: "all",
+    watch: false,
+    tier: "all",
+    verdict: "all",
+    position: 0,
+    sort: "rank",
+    selected: ROWS.length ? ROWS[0].slug : ""
+  };
+
   var search = document.getElementById("search");
   var status = document.getElementById("status");
   var category = document.getElementById("category");
   var watch = document.getElementById("watch");
+  var tier = document.getElementById("tier");
+  var verdict = document.getElementById("verdict");
+  var position = document.getElementById("position");
   var sort = document.getElementById("sort");
   var reset = document.getElementById("reset");
+  var csv = document.getElementById("csv");
+  var count = document.getElementById("count");
   var board = document.getElementById("board");
   var detail = document.getElementById("detail");
-  var shown = document.getElementById("shown");
-  var stats = document.getElementById("stats");
-  var modelCard = document.getElementById("model-card");
-  var asOf = document.getElementById("as-of");
-  var footerMeta = document.getElementById("footer-meta");
-  var boardPane = document.getElementById("board-pane");
-  var detailPane = document.getElementById("detail-pane");
-
-  if (!data || !Array.isArray(data.rows)) {
-    board.innerHTML = '<div class="empty">No radar payload was loaded. Build out/data.js beside out/dashboard/index.html.</div>';
-    return;
-  }
-
-  var model = data.model || { coefficients: { a: 0, b: 0, c: 0, d: 0 }, residual: {} };
-  var watchSet = new Set(data.watchlist || []);
-  var rows = data.rows.map(function (raw) {
-    var allChains = Array.isArray(raw[20]) ? raw[20] : String(raw[20] || raw[3] || "").split("|");
-    return {
-      slug: String(raw[0]),
-      name: String(raw[1]),
-      category: raw[2] ? String(raw[2]) : "Unclassified",
-      chains: allChains.filter(Boolean),
-      tvl: Number(raw[4]),
-      change: raw[5] === null || raw[5] === undefined ? null : Number(raw[5]),
-      mcap: raw[6] === null || raw[6] === undefined ? null : Number(raw[6]),
-      listed: raw[7] === null || raw[7] === undefined ? null : String(raw[7]),
-      hasToken: Number(raw[8]) === 1,
-      implied: Number(raw[9]),
-      symbol: raw[10] === null || raw[10] === undefined ? null : String(raw[10]),
-      steps: Array.isArray(raw[11]) ? raw[11].map(String) : [],
-      rank: Number(raw[12]),
-      fittedLog: Number(raw[21] === undefined ? raw[13] : raw[21]),
-      rawLog: Number(raw[13]),
-      tier: Number(raw[22] || 0),
-      peerMultiple: Number(raw[14]),
-      target: Number(raw[15]),
-      residual: Number(raw[16]),
-      years: Number(raw[17]),
-      lnTvl: Number(raw[18]),
-      lnYears: Number(raw[19])
-    };
-  });
-  var bySlug = {};
-  rows.forEach(function (row) { bySlug[row.slug] = row; });
-  var maxImplied = rows.reduce(function (max, row) { return Math.max(max, row.implied); }, 1);
-  var categories = Array.from(new Set(rows.map(function (row) { return row.category; }))).sort();
-  var state = { selected: null, q: "", status: "all", category: "all", watch: false, sort: "rank" };
 
   function esc(value) {
-    return String(value).replace(/[&<>"']/g, function (char) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
 
-  function usd(value) {
-    var n = Number(value);
-    if (!Number.isFinite(n)) return "—";
-    var abs = Math.abs(n);
-    if (abs >= 1e12) return (n / 1e12).toFixed(2) + "T";
-    if (abs >= 1e9) return (n / 1e9).toFixed(2) + "B";
-    if (abs >= 1e6) return (n / 1e6).toFixed(1) + "M";
-    if (abs >= 1e3) return Math.round(n / 1e3) + "K";
-    return String(Math.round(n));
+  function money(value) {
+    return "$" + Math.round(value).toLocaleString("en-US");
+  }
+
+  function short(value) {
+    var abs = Math.abs(value);
+    if (abs >= 1e9) return "$" + (value / 1e9).toFixed(2) + "B";
+    if (abs >= 1e6) return "$" + (value / 1e6).toFixed(1) + "M";
+    if (abs >= 1e3) return "$" + (value / 1e3).toFixed(1) + "K";
+    return "$" + Math.round(value);
   }
 
   function pct(value) {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
-    var n = Number(value);
-    return (n >= 0 ? "+" : "") + n.toFixed(2) + "%";
+    if (value == null) return "—";
+    return (value >= 0 ? "+" : "") + Number(value).toFixed(1) + "%";
   }
 
-  function fixed(value, digits) {
-    return Number(value).toFixed(digits);
+  function signed(value) {
+    return (value >= 0 ? "+" : "") + Number(value).toFixed(1);
   }
 
-  function signed(value, digits) {
-    var n = Number(value);
-    return (n >= 0 ? "+" : "-") + Math.abs(n).toFixed(digits);
+  function statusClass(text) {
+    var t = String(text).toLowerCase();
+    if (t.indexOf("reject") >= 0 || t.indexOf("drop") >= 0) return "rejected";
+    if (t.indexOf("thin") >= 0) return "thin";
+    if (t.indexOf("kept") >= 0) return "kept";
+    return "";
   }
 
-  function changeClass(value) {
-    if (value === null || value === undefined) return "";
-    return Number(value) >= 0 ? "pos" : "neg";
+  function metric(label, value, note, accent) {
+    return '<div class="metric' + (accent ? " accent" : "") + '">' +
+      '<span class="label">' + esc(label) + '</span>' +
+      '<span class="value">' + esc(value) + '</span>' +
+      '<span class="note">' + esc(note) + '</span></div>';
   }
 
-  // Every control the page renders is applied here, in this one function, so a
-  // filter cannot be shown without being applied (the 29 Nov failure).
+  function renderCover() {
+    var v = DATA.model.value.held_out;
+    var o = DATA.model.odds.held_out;
+    var a = DATA.accounting;
+    document.getElementById("as-of").textContent = DATA.as_of;
+    document.getElementById("metrics").innerHTML =
+      metric("Value held-out", "x" + Number(v.median_mult).toFixed(2), "P25 x" + Number(v.p25_mult).toFixed(2) + " / P75 x" + Number(v.p75_mult).toFixed(2), true) +
+      metric("Launch odds", Number(o.auc).toFixed(3) + " / " + Number(o.brier).toFixed(3), "AUC / Brier, five folds", true) +
+      metric("Pre-token ranked", String(a.pre_token), a.safe_pre + " safe + " + a.quarantine + " quarantined") +
+      metric("Live verified", String(a.live), "token already trades") +
+      metric("Board total", short(DATA.totals.board_total_usd), a.total + " rows, once each") +
+      metric("Watchlist", a.watchlist_covered + "/" + a.watchlist, "$" + (DATA.floor_usd / 1e6).toFixed(1) + "M floor") ;
+
+    document.getElementById("account-total").textContent =
+      a.total + " = " + a.ranked + " ranked + " + a.live + " live-verified + " + a.set_aside + " set aside";
+
+    document.getElementById("buckets").innerHTML = a.buckets.map(function (b, i) {
+      return '<div class="bucket t' + i + '"><span class="swatch"></span><div><span class="name">' +
+        esc(b.label) + '</span><span class="note">' + esc(b.note) + '</span></div><span class="n">' +
+        b.count + '</span></div>';
+    }).join("");
+
+    document.getElementById("never").innerHTML =
+      '<div class="line"><span>Quarantined pre-token</span><b>' + a.quarantine + '</b></div>' +
+      '<div class="line"><span>Set aside</span><b>' + a.set_aside + '</b></div>' +
+      '<div class="line"><span>Unranked</span><b>0</b></div>' +
+      '<div class="line"><span>Watchlist on board</span><b>' + a.watchlist_covered + '/' + a.watchlist + '</b></div>';
+
+    document.getElementById("proof").innerHTML = DATA.proof.checks.map(function (line) {
+      return '<span class="tick">' + esc(line) + '</span>';
+    }).join("");
+  }
+
+  function renderModel() {
+    var v = DATA.model.value;
+    var o = DATA.model.odds;
+    document.getElementById("value-terms").innerHTML = v.terms.map(function (t) {
+      return '<tr><td>' + esc(t.term) + '</td><td class="num">' + Number(t.coefficient).toFixed(4) +
+        '</td><td class="num">x' + Number(t.drop_mult).toFixed(2) + '</td><td><span class="status ' +
+        statusClass(t.status) + '">' + esc(t.status) + '</span></td></tr>';
+    }).join("");
+    document.getElementById("value-note").textContent =
+      "Full held-out median x" + Number(v.held_out.median_mult).toFixed(2) + " (P25 x" +
+      Number(v.held_out.p25_mult).toFixed(2) + ", P75 x" + Number(v.held_out.p75_mult).toFixed(2) +
+      "), rank IC " + Number(v.held_out.rank_ic).toFixed(3) + ". Target: " + v.target + ".";
+    document.getElementById("value-placebos").innerHTML = v.placebos.map(function (p) {
+      return '<span class="chip ' + statusClass(p.status) + '">' + esc(p.term) + " · " + esc(p.status) +
+        " · rank IC " + Number(p.rank_ic).toFixed(3) + "</span>";
+    }).join("");
+
+    document.getElementById("odds-terms").innerHTML = o.terms.map(function (t) {
+      return '<tr><td>' + esc(t.term) + '</td><td class="num">' + Number(t.coefficient).toFixed(3) +
+        '</td><td class="num">' + Number(t.uniAuc).toFixed(3) + '</td><td class="num">' +
+        Number(t.uniBrier).toFixed(3) + '</td><td><span class="status ' + statusClass(t.status) +
+        '">' + esc(t.status) + '</span></td></tr>';
+    }).join("");
+    document.getElementById("odds-note").textContent =
+      "Full held-out AUC " + Number(o.held_out.auc).toFixed(3) + " / Brier " +
+      Number(o.held_out.brier).toFixed(3) + " on " + o.training_rows + " peer rows. " + o.note;
+    document.getElementById("odds-placebos").innerHTML = o.placebos.map(function (p) {
+      return '<span class="chip ' + statusClass(p.status) + '">' + esc(p.term) + " · " + esc(p.status) +
+        " · AUC " + Number(p.auc).toFixed(3) + "</span>";
+    }).join("");
+  }
+
+  function fillCategories() {
+    var seen = {};
+    ROWS.forEach(function (row) {
+      if (row.category) seen[row.category] = true;
+    });
+    var list = Object.keys(seen).sort();
+    category.innerHTML = '<option value="all">All categories</option>' +
+      list.map(function (name) { return '<option value="' + esc(name) + '">' + esc(name) + '</option>'; }).join("");
+  }
+
   function filterRows() {
-    var q = state.q.trim().toLowerCase();
-    return rows.filter(function (row) {
+    var q = state.search;
+    return ROWS.filter(function (row) {
       if (state.status === "pre" && row.hasToken) return false;
-      if (state.status === "trading" && !row.hasToken) return false;
+      if (state.status === "live" && !row.hasToken) return false;
       if (state.category !== "all" && row.category !== state.category) return false;
       if (state.watch && !watchSet.has(row.slug)) return false;
-      if (q) {
-        var haystack = (row.name + " " + row.category + " " + row.chains.join(" ") + " " + row.slug).toLowerCase();
-        if (haystack.indexOf(q) < 0) return false;
+      if (state.tier !== "all" && String(row.tier) !== state.tier) return false;
+      if (state.verdict !== "all" && row.econ.verdict !== state.verdict) return false;
+      if (state.position > 0 && row.econ.position_usd < state.position) return false;
+      if (q !== "") {
+        var haystack = (row.name + " " + row.slug + " " + row.category + " " + row.chains + " " + (row.symbol || "")).toLowerCase();
+        if (haystack.indexOf(q) === -1) return false;
       }
       return true;
     });
   }
 
-  function bySelectedSort(a, b) {
-    if (state.sort === "tvl") return b.tvl - a.tvl || a.rank - b.rank;
-    if (state.sort === "change") return (b.change === null ? -999 : b.change) - (a.change === null ? -999 : a.change) || a.rank - b.rank;
-    if (state.sort === "age") return b.years - a.years || a.rank - b.rank;
-    if (state.sort === "implied") return b.implied - a.implied || a.rank - b.rank;
-    return a.rank - b.rank;
-  }
-
-  function sortRows(list) {
-    var ordered = list.slice();
-    ordered.sort(bySelectedSort);
-    return ordered;
-  }
-
   function rowHtml(row) {
-    var width = Math.max(2, Math.round((row.implied / maxImplied) * 100));
-    var chains = row.chains.slice(0, 2).join(" / ") + (row.chains.length > 2 ? " +" + (row.chains.length - 2) : "");
-    return '<button class="row" type="button" data-slug="' + esc(row.slug) + '">' +
-      '<span class="rank' + (row.rank <= 10 ? " top" : "") + '">' + String(row.rank).padStart(2, "0") + "</span>" +
-      '<span class="protocol"><strong>' + esc(row.name) + "</strong><small>" + esc(row.category) + " · " + esc(chains) + "</small></span>" +
-      '<span class="num">$' + usd(row.tvl) + "</span>" +
-      '<span class="num ' + changeClass(row.change) + '">' + pct(row.change) + "</span>" +
-      '<span class="value"><span class="value-track"><span class="value-fill" style="--w:' + width + '%"></span></span><strong>$' + usd(row.implied) + "</strong></span>" +
-      "</button>";
-  }
-
-  function statsHtml() {
-    return '<article class="stat accent"><span class="stat-label">Protocols ranked</span><strong>' + rows.length + '</strong><span class="stat-note">every eligible pre-token protocol</span></article>' +
-      '<article class="stat"><span class="stat-label">Watchlist coverage</span><strong>' + model.watchlist_covered + "/" + model.watchlist + '</strong><span class="stat-note">' + model.outside_watchlist + ' rows outside it</span></article>' +
-      '<article class="stat"><span class="stat-label">Tokenless</span><strong>' + Math.round((model.tokenless_share || 0) * 100) + '%</strong><span class="stat-note">no token trades yet</span></article>' +
-      '<article class="stat"><span class="stat-label">Fit R²</span><strong>' + fixed(model.r2, 3) + '</strong><span class="stat-note">n=' + model.n + " · RMSE " + fixed(model.rmse_log, 2) + " log</span></article>";
-  }
-
-  function modelCardHtml() {
-    var c = model.coefficients || { a: 0, b: 0, c: 0, d: 0 };
-    return '<p class="eyebrow">The fit</p>' +
-      "<h3>OLS on " + model.n + " pre-token rows</h3>" +
-      '<div class="formula">ln(value) = a + b·ln(TVL) + c·7d + d·ln(age)<br>implied = exp(that)</div>' +
-      '<dl class="coef-grid">' +
-      "<div><dt>a</dt><dd>" + fixed(c.a, 4) + "</dd></div>" +
-      "<div><dt>b · ln TVL</dt><dd>" + fixed(c.b, 4) + "</dd></div>" +
-      "<div><dt>c · 7d</dt><dd>" + fixed(c.c, 6) + "</dd></div>" +
-      "<div><dt>d · ln age</dt><dd>" + fixed(c.d, 4) + "</dd></div>" +
-      "</dl>" +
-      '<div class="quality"><span>R² ' + fixed(model.r2, 3) + "</span><span>RMSE " + fixed(model.rmse_log, 3) + "</span><span>median residual " + fixed((model.residual || {}).median, 3) + "</span></div>" +
-      '<p class="fine">Target: ' + esc(model.target || "") + ". Winsor cap " + fixed(model.winsor_cap, 2) + "×, global multiple " + fixed(model.global_multiple, 3) + "×, shrinkage k=" + model.shrinkage + ".</p>" +
-      '<p class="fine"><strong style="color:var(--text)">Read:</strong> the fit is TVL-led (b=' + fixed(c.b, 2) + "). Age subtracts " + fixed(Math.abs(c.d), 2) + " log per log-year and the 7-day coefficient is effectively zero in this cross-section: the board ranks on the fitted line, not raw TVL.</p>";
-  }
-
-  function whyText(row) {
-    var c = model.coefficients || { a: 0, b: 0, c: 0, d: 0 };
-    var age = row.years < 0.5 ? "just-listed" : row.years < 1.5 ? "young" : row.years < 4 ? "seasoned" : "long-running";
-    var change = row.change === null ? "no 7d print" : fixed(row.change, 2) + "% 7d";
-    return "Rank " + row.rank + " of " + rows.length + ". " + row.name + " is a " + age + " " + row.category + " protocol on " +
-      row.chains.join(", ") + " with $" + usd(row.tvl) + " TVL and " + change + ". Its fitted implied value is $" + usd(row.implied) +
-      ": ln(value) = " + signed(c.a, 4) + " " + signed(c.b, 4) + "·ln(" + fixed(row.lnTvl, 3) + ") " + signed(c.c, 6) + "·(" + fixed(row.change || 0, 2) +
-      ") " + signed(c.d, 4) + "·ln(" + fixed(row.years, 2) + "y) = " + fixed(row.fittedLog, 4) + ", and exp of that is the dollar value. " +
-      "The fit used " + model.n + " pre-token rows at R² " + fixed(model.r2, 3) + "; this row's peer multiple is " + fixed(row.peerMultiple, 3) +
-      "× and its log residual is " + signed(row.residual, 2) + ". Tier " + row.tier + " carries a published log offset of " +
-      fixed((model.tier_offsets || [0, 0, 0])[row.tier] || 0, 3) + ", so the board separates still-to-come from already-trading protocols and its values never rise with rank.";
+    var width = Math.max(2, Math.min(100, (row.value / MAX_VALUE) * 100));
+    var selected = state.selected === row.slug ? " is-selected" : "";
+    var badge = row.watch ? '<span class="badge">WATCH</span>' : row.tier === 1 ? '<span class="badge q">Q</span>' : row.hasToken ? '<span class="badge live">LIVE</span>' : "";
+    var changeClass = row.change == null ? "" : row.change >= 0 ? "up" : "down";
+    return '<button type="button" class="row' + selected + '" data-slug="' + esc(row.slug) + '">' +
+      '<span class="r">#' + row.rank + '</span>' +
+      '<span class="name"><b>' + esc(row.name) + badge + '</b><small>' + esc(row.category || "unclassified") + ' · ' + esc(row.chains || "—") + '</small></span>' +
+      '<span class="num">' + short(row.tvl) + '</span>' +
+      '<span class="num ' + changeClass + '">' + pct(row.change) + '</span>' +
+      '<span><span class="val">' + short(row.value) + '</span><span class="bar" style="--w:' + width.toFixed(1) + '%"></span></span>' +
+      '<span class="num">' + Math.round(row.odds * 100) + '%</span>' +
+      '<span><span class="verdict ' + esc(row.econ.verdict) + '">' + esc(row.econ.verdict) + '</span></span>' +
+      '<span class="num">' + signed(row.econ.net_per_hour) + '</span>' +
+      '</button>';
   }
 
   function detailHtml(row) {
-    if (!row) return '<div class="empty">Pick a row on the board to read its fitted inputs and farm plan.</div>';
-    var c = model.coefficients || { a: 0, b: 0, c: 0, d: 0 };
-    var chainLine = row.chains.slice(0, 4).join(" · ") + (row.chains.length > 4 ? " +" + (row.chains.length - 4) : "");
-    var steps = row.steps.length
-      ? '<ol class="plan">' + row.steps.map(function (step) { return "<li>" + esc(step) + "</li>"; }).join("") + "</ol>"
-      : '<p class="fine">No plan recorded for this protocol.</p>';
-    return '<a class="back" href="#" data-back>← Back to the ranked board</a>' +
-      '<section class="card detail-head">' +
-      '<div class="rank-badge">#' + String(row.rank).padStart(2, "0") + "</div>" +
-      '<div><p class="eyebrow">' + esc(row.category) + " / " + esc(chainLine) + "</p><h2>" + esc(row.name) + '</h2><p class="dek">' +
-      row.chains.length + " chain" + (row.chains.length === 1 ? "" : "s") + " · " + fixed(row.years, 2) + "y on record · " +
-      (row.hasToken ? "token trades (" + esc(row.symbol || "—") + ")" : "no token yet") + "</p></div>" +
-      '<div class="hero-value"><span>Fitted implied value</span><strong>$' + usd(row.implied) + "</strong><small>rank " + row.rank + " of " + rows.length + "</small></div>" +
-      "</section>" +
-      '<div class="detail-grid">' +
-      '<section class="card why-card"><p class="eyebrow">Why this rank</p><p class="why-text">' + esc(whyText(row)) + "</p>" +
-      '<div class="input-grid">' +
-      '<div class="input"><label>TVL</label><strong>$' + usd(row.tvl) + "</strong><small>ln " + fixed(row.lnTvl, 3) + "</small></div>" +
-      '<div class="input"><label>7d change</label><strong>' + pct(row.change) + "</strong><small>" + (row.change === null ? "no print" : "model input " + fixed(row.change, 4)) + "</small></div>" +
-      '<div class="input"><label>Years on record</label><strong>' + fixed(row.years, 2) + "y</strong><small>ln " + fixed(row.lnYears, 3) + "</small></div>" +
-      '<div class="input"><label>Peer multiple</label><strong>' + fixed(row.peerMultiple, 3) + "×</strong><small>" + esc(row.category) + " peers</small></div>" +
-      '<div class="input"><label>Fitted log value</label><strong>' + fixed(row.fittedLog, 4) + "</strong><small>exp → $" + usd(row.implied) + "</small></div>" +
-      '<div class="input"><label>Log residual</label><strong>' + signed(row.residual, 2) + "</strong><small>target $" + usd(row.target) + "</small></div>" +
-      "</div>" +
-      '<div class="formula-line">ln(value) = ' + signed(c.a, 4) + " " + signed(c.b, 4) + "·ln($" + usd(row.tvl) + ") " + signed(c.c, 6) + "·(" +
-      (row.change === null ? "0" : fixed(row.change, 2)) + ") " + signed(c.d, 4) + "·ln(" + fixed(row.years, 2) + "y) = " + fixed(row.fittedLog, 4) +
-      "; exp(" + fixed(row.fittedLog, 4) + ") = $" + usd(row.implied) + "</div></section>" +
-      '<section class="card plan-card"><div class="plan-head"><div><p class="eyebrow">Farm plan</p><h3>' + row.steps.length + " steps for " + esc(row.name) +
-      '</h3></div><span class="plan-id">' + (watchSet.has(row.slug) ? "watchlist" : "candidate") + "</span></div>" + steps + "</section>" +
-      "</div>" +
-      '<section class="card detail-foot">' +
-      '<div class="metric"><label>Model sample</label><strong>n=' + model.n + "</strong></div>" +
-      '<div class="metric"><label>R²</label><strong>' + fixed(model.r2, 3) + "</strong></div>" +
-      '<div class="metric"><label>RMSE log</label><strong>' + fixed(model.rmse_log, 3) + "</strong></div>" +
-      '<div class="metric"><label>Snapshot</label><strong>' + esc(data.as_of) + "</strong></div>" +
-      '<div class="metric"><label>Watchlist</label><strong>' + (watchSet.has(row.slug) ? "yes" : "no") + "</strong></div>" +
-      '<div class="metric"><label>Board</label><strong>' + rows.length + " ranked</strong></div>" +
-      "</section>";
+    if (!row) return "<p>No row selected.</p>";
+    var d = row.deriv;
+    var e = row.econ;
+    var peers = ROWS.filter(function (other) {
+      return other.slug !== row.slug && other.category === row.category && !other.hasToken;
+    }).sort(function (a, b) {
+      return Math.abs(Math.log(a.tvl / row.tvl)) - Math.abs(Math.log(b.tvl / row.tvl));
+    }).slice(0, 3);
+    var peerRows = peers.map(function (p) {
+      return '<tr><td>' + esc(p.name) + '</td><td class="num">' + short(p.tvl) + '</td><td class="num">x' +
+        (p.value / p.tvl).toFixed(2) + '</td><td class="num">' + short(p.value) + '</td></tr>';
+    }).join("");
+    return '<div class="detail-head"><span>rank ' + row.rank + ' of ' + TOTAL + ' · ' + esc(row.block) +
+      '</span><button type="button" data-clear>close</button></div>' +
+      '<h2>' + esc(row.name) + '</h2>' +
+      '<p class="detail-meta">' + esc(row.category || "unclassified") + ' · ' + esc(row.chains || "—") +
+      ' · TVL ' + money(row.tvl) + ' · 7d ' + pct(row.change) + '<br>' +
+      'listed ' + esc(row.listed || "not recorded") + ' · age ' + Number(row.age).toFixed(2) + 'y · ' +
+      esc(row.symbol || "no token") + '</p>' +
+      '<div class="odds-line">launch odds ' + Math.round(row.odds * 100) + '% · peer-record model</div>' +
+      '<h3>How the implied value is built</h3>' +
+      '<table><tbody>' +
+      '<tr><td>curve at its TVL</td><td>' + short(d.curve_usd) + '</td></tr>' +
+      '<tr><td>7-day growth factor</td><td>x' + Number(d.growth_factor).toFixed(3) + '</td></tr>' +
+      '<tr><td>age factor (' + Number(row.age).toFixed(2) + 'y)</td><td>x' + Number(d.age_factor).toFixed(3) + '</td></tr>' +
+      '<tr><td>tier factor</td><td>x' + Number(d.tier_factor).toFixed(3) + '</td></tr>' +
+      '<tr><td><b>implied value</b></td><td><b>' + money(row.value) + '</b></td></tr>' +
+      '<tr><td>P25 / P75 band</td><td>' + short(row.low) + ' / ' + short(row.high) + '</td></tr>' +
+      '</tbody></table>' +
+      '<p class="formula">' + esc(d.formula) + '</p>' +
+      '<h3>Farm economics</h3>' +
+      '<table><tbody>' +
+      '<tr><td>position / horizon</td><td>' + money(e.position_usd) + ' / ' + e.horizon_weeks + ' weeks</td></tr>' +
+      '<tr><td>expected airdrop capture</td><td>' + money(e.expected_airdrop_usd) + '</td></tr>' +
+      '<tr><td>gas (' + e.tx_count + ' tx)</td><td>' + money(e.gas_usd) + '</td></tr>' +
+      '<tr><td>entry cost</td><td>' + money(e.entry_cost_usd) + '</td></tr>' +
+      '<tr><td>net fees</td><td>' + money(e.net_fees_usd) + '</td></tr>' +
+      '<tr><td>deposit carry at 6.2%</td><td>' + money(e.carry_usd) + '</td></tr>' +
+      '<tr><td>net after carry</td><td>' + money(e.net_after_carry_usd) + '</td></tr>' +
+      '<tr><td>net per hour</td><td>' + signed(e.net_per_hour) + '</td></tr>' +
+      '<tr><td>time the plan takes</td><td>' + Number(e.hours).toFixed(1) + ' h</td></tr>' +
+      '<tr><td>break-even drop share</td><td>' + (e.break_even_drop_pct == null ? "n/a" : Number(e.break_even_drop_pct).toFixed(1) + "%") + '</td></tr>' +
+      '<tr><td>verdict</td><td><span class="verdict ' + esc(e.verdict) + '">' + esc(e.verdict) + '</span></td></tr>' +
+      '</tbody></table>' +
+      '<h3>The farm plan</h3><ol>' + row.steps.map(function (step) { return '<li>' + esc(step) + '</li>'; }).join("") + '</ol>' +
+      (peerRows ? '<h3>Nearest pre-token peers</h3><table><thead><tr><th>Protocol</th><th>TVL</th><th>M/TVL</th><th>Value</th></tr></thead><tbody>' + peerRows + '</tbody></table>' : "");
   }
 
   function render() {
-    var filtered = sortRows(filterRows());
-    if (state.selected && !bySlug[state.selected]) state.selected = null;
+    var filtered = filterRows();
+    if (state.sort === "value") filtered.sort(function (a, b) { return b.value - a.value || a.rank - b.rank; });
+    else if (state.sort === "tvl") filtered.sort(function (a, b) { return b.tvl - a.tvl || a.rank - b.rank; });
+    else if (state.sort === "odds") filtered.sort(function (a, b) { return b.odds - a.odds || a.rank - b.rank; });
+    else if (state.sort === "net") filtered.sort(function (a, b) { return b.econ.net_per_hour - a.econ.net_per_hour || a.rank - b.rank; });
+    else filtered.sort(function (a, b) { return a.rank - b.rank; });
+
+    if (filtered.length && !filtered.some(function (row) { return row.slug === state.selected; })) {
+      state.selected = filtered[0].slug;
+    }
+    var selected = ROWS.filter(function (row) { return row.slug === state.selected; })[0] || filtered[0];
     board.innerHTML = filtered.map(rowHtml).join("");
-    stats.innerHTML = statsHtml();
-    modelCard.innerHTML = modelCardHtml();
-    var current = state.selected ? bySlug[state.selected] : null;
-    detail.innerHTML = detailHtml(current);
-    boardPane.hidden = current !== null;
-    detailPane.hidden = current === null;
-    asOf.textContent = data.as_of;
-    footerMeta.textContent = rows.length + " ranked · " + model.watchlist_covered + "/" + model.watchlist + " watchlist · R² " + fixed(model.r2, 3);
-    shown.textContent = "Showing " + filtered.length + " of " + rows.length + " rows · sorted by " +
-      sort.options[sort.selectedIndex].text.toLowerCase() + ". Click a row for its fitted inputs and farm plan.";
-    document.querySelectorAll(".view-tabs a").forEach(function (link) {
-      link.classList.toggle("active", link.getAttribute("data-view") === (current ? "detail" : "board"));
-    });
+    detail.innerHTML = detailHtml(selected);
+    count.textContent = filtered.length + " of " + TOTAL + " rows";
   }
 
-  function readRoute() {
-    var params = new URLSearchParams(window.location.search);
-    var slug = params.get("slug");
-    var hash = window.location.hash.replace(/^#\/?/, "");
-    if (hash.indexOf("detail/") === 0) slug = hash.slice("detail/".length);
-    if (slug && bySlug[slug]) state.selected = slug;
-    if (params.get("q")) state.q = params.get("q");
-    if (params.get("status")) state.status = params.get("status");
-    if (params.get("category")) state.category = params.get("category");
-    if (params.get("watch") === "1") state.watch = true;
-    if (params.get("sort")) state.sort = params.get("sort");
-    search.value = state.q;
-    status.value = state.status;
-    category.value = state.category;
-    watch.checked = state.watch;
-    sort.value = state.sort;
+  function resetState() {
+    state.search = "";
+    state.status = "all";
+    state.category = "all";
+    state.watch = false;
+    state.tier = "all";
+    state.verdict = "all";
+    state.position = 0;
+    state.sort = "rank";
+    state.selected = ROWS.length ? ROWS[0].slug : "";
+    search.value = "";
+    status.value = "all";
+    category.value = "all";
+    watch.value = "all";
+    tier.value = "all";
+    verdict.value = "all";
+    position.value = "0";
+    sort.value = "rank";
+    render();
   }
 
-  function wire() {
-    category.innerHTML = ["all"].concat(categories).map(function (name) {
-      return '<option value="' + esc(name) + '">' + esc(name === "all" ? "All categories" : name) + "</option>";
-    }).join("");
-
-    search.addEventListener("input", function () {
-      state.q = search.value;
-      render();
-    });
-    status.addEventListener("change", function () {
-      state.status = status.value;
-      render();
-    });
-    category.addEventListener("change", function () {
-      state.category = category.value;
-      render();
-    });
-    watch.addEventListener("change", function () {
-      state.watch = watch.checked;
-      render();
-    });
-    sort.addEventListener("change", function () {
-      state.sort = sort.value;
-      render();
-    });
-    reset.addEventListener("click", function () {
-      state.q = "";
-      state.status = "all";
-      state.category = "all";
-      state.watch = false;
-      state.sort = "rank";
-      search.value = "";
-      status.value = "all";
-      category.value = "all";
-      watch.checked = false;
-      sort.value = "rank";
-      render();
-    });
-    board.addEventListener("click", function (event) {
-      var row = event.target.closest("[data-slug]");
-      if (!row) return;
-      state.selected = row.getAttribute("data-slug");
-      window.scrollTo(0, 0);
-      render();
-    });
-    detail.addEventListener("click", function (event) {
-      var back = event.target.closest("[data-back]");
-      if (!back) return;
-      event.preventDefault();
-      state.selected = null;
-      render();
-    });
-    document.querySelectorAll(".view-tabs a").forEach(function (link) {
-      link.addEventListener("click", function (event) {
-        event.preventDefault();
-        state.selected = link.getAttribute("data-view") === "detail" ? (rows[0] || {}).slug || null : null;
-        render();
-      });
-    });
+  function exportCsv() {
+    var rows = filterRows();
+    var head = ["slug", "name", "category", "tier", "rank", "implied_value_usd", "tvl_usd", "change_7d", "launch_odds", "verdict", "net_per_hour", "p25_usd", "p75_usd"];
+    var lines = [head.join(",")].concat(rows.map(function (row) {
+      return [row.slug, row.name, row.category, row.tier, row.rank, row.value, row.tvl, row.change == null ? "" : row.change, row.odds, row.econ.verdict, row.econ.net_per_hour, row.low, row.high]
+        .map(function (value) {
+          var text = String(value == null ? "" : value);
+          return '"' + text.replace(/"/g, '""') + '"';
+        }).join(",");
+    }));
+    var blob = new Blob([lines.join("\n")], { type: "text/csv" });
+    var url = URL.createObjectURL(blob);
+    var anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "token-radar.csv";
+    anchor.click();
+    URL.revokeObjectURL(url);
   }
 
-  readRoute();
-  wire();
+  search.addEventListener("input", function (event) { state.search = event.target.value.trim().toLowerCase(); render(); });
+  status.addEventListener("change", function (event) { state.status = event.target.value; render(); });
+  category.addEventListener("change", function (event) { state.category = event.target.value; render(); });
+  watch.addEventListener("change", function (event) { state.watch = event.target.value === "only"; render(); });
+  tier.addEventListener("change", function (event) { state.tier = event.target.value; render(); });
+  verdict.addEventListener("change", function (event) { state.verdict = event.target.value; render(); });
+  position.addEventListener("change", function (event) { state.position = Math.max(0, Number(event.target.value) || 0); render(); });
+  sort.addEventListener("change", function (event) { state.sort = event.target.value; render(); });
+  reset.addEventListener("click", resetState);
+  csv.addEventListener("click", exportCsv);
+  board.addEventListener("click", function (event) {
+    var hit = event.target.closest("[data-slug]");
+    if (!hit) return;
+    state.selected = hit.getAttribute("data-slug");
+    render();
+  });
+  detail.addEventListener("click", function (event) {
+    if (event.target.closest("[data-clear]")) {
+      var first = filterRows()[0];
+      state.selected = first ? first.slug : "";
+      render();
+    }
+  });
+
+  fillCategories();
+  renderCover();
+  renderModel();
   render();
 })();

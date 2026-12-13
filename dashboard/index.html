@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Token Radar — launch value, stated and re-derivable</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="page">
+    <header class="masthead">
+      <div class="brand">
+        <span class="mark">TR</span>
+        <div>
+          <h1>Token Radar</h1>
+          <p>pre-token launch value, stated and re-derivable</p>
+        </div>
+      </div>
+      <div class="stamp">
+        <b>snapshot <span id="as-of">—</span></b>
+        <span>DefiLlama record · 758 protocols · floor $50.0M</span>
+      </div>
+    </header>
+
+    <section class="cover">
+      <p class="lede">
+        Implied value is what a launch would be worth if the market priced this protocol
+        like its token-bearing peers. It is fitted from the snapshot's own TVL, seven-day
+        growth and time on record; no name list is consulted. The P25–P75 band is the
+        held-out residual band, not a promise.
+      </p>
+      <div class="metrics" id="metrics"></div>
+    </section>
+
+    <section class="band">
+      <div class="band-head">
+        <h2>Protocol accounting</h2>
+        <span class="band-total" id="account-total">—</span>
+      </div>
+      <div class="accounting-grid">
+        <div class="bucket-list" id="buckets"></div>
+        <aside class="never">
+          <h3>Never ranked</h3>
+          <p>
+            No protocol is unaccounted for. The 139 pre-token rows whose category is an
+            exchange, bridge, staked/restaked or wrapped product are quarantined in place:
+            still ranked, below the safe pre-token core, and above every live token.
+          </p>
+          <div id="never"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="proof" id="proof" aria-label="proof strip"></section>
+
+    <section class="tables">
+      <article class="table-card">
+        <div class="table-head">
+          <h2>Value model — terms and held-out tests</h2>
+          <span>5-fold · 128 token peers</span>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Term</th><th>Coeff.</th><th>Drop-one</th><th>Status</th></tr>
+          </thead>
+          <tbody id="value-terms"></tbody>
+        </table>
+        <p class="table-note" id="value-note"></p>
+        <div class="chips" id="value-placebos"></div>
+      </article>
+      <article class="table-card">
+        <div class="table-head">
+          <h2>Token odds — terms and held-out tests</h2>
+          <span>5-fold · 758 peer rows</span>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Term</th><th>Coeff.</th><th>Uni AUC</th><th>Brier</th><th>Status</th></tr>
+          </thead>
+          <tbody id="odds-terms"></tbody>
+        </table>
+        <p class="table-note" id="odds-note"></p>
+        <div class="chips" id="odds-placebos"></div>
+      </article>
+    </section>
+
+    <section class="controls" aria-label="board controls">
+      <label class="wide">Search<input id="search" type="search" placeholder="name, slug, category, chain, symbol" autocomplete="off"></label>
+      <label>Status<select id="status">
+        <option value="all">All rows</option>
+        <option value="pre">Pre-token</option>
+        <option value="live">Live token</option>
+      </select></label>
+      <label>Category<select id="category"><option value="all">All categories</option></select></label>
+      <label>Watchlist<select id="watch">
+        <option value="all">All</option>
+        <option value="only">Watchlist only</option>
+      </select></label>
+      <label>Tier<select id="tier">
+        <option value="all">All tiers</option>
+        <option value="0">Safe pre-token</option>
+        <option value="1">Quarantined pre-token</option>
+        <option value="2">Live token</option>
+      </select></label>
+      <label>Verdict<select id="verdict">
+        <option value="all">All verdicts</option>
+        <option value="FARM">Farm</option>
+        <option value="MARGINAL">Marginal</option>
+        <option value="THIN">Thin</option>
+        <option value="SKIP">Skip</option>
+        <option value="LIVE">Live</option>
+      </select></label>
+      <label>Position floor<input id="position" type="number" min="0" step="500" value="0" inputmode="numeric"></label>
+      <label>Sort<select id="sort">
+        <option value="rank">Rank</option>
+        <option value="value">Implied value</option>
+        <option value="tvl">TVL</option>
+        <option value="odds">Launch odds</option>
+        <option value="net">Net per hour</option>
+      </select></label>
+      <button id="reset" type="button">Reset</button>
+      <button id="csv" type="button">CSV</button>
+      <span class="count" id="count">—</span>
+    </section>
+
+    <section class="workspace">
+      <div class="board-wrap">
+        <div class="board-head" aria-hidden="true">
+          <span>Rank</span><span>Protocol</span><span>TVL</span><span>7d</span><span>Implied value</span><span>Odds</span><span>Verdict</span><span>Net/hr</span>
+        </div>
+        <div id="board" class="board" role="table" aria-label="ranked protocols"></div>
+      </div>
+      <aside id="detail" class="detail" aria-live="polite"></aside>
+    </section>
+
+    <footer>
+      <span>All 758 protocols accounted for once. Values are the fitted counterfactual, not a quote.</span>
+      <span>Farm plans state a cost and a duration on every step.</span>
+    </footer>
+  </div>
+  <script src="../data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

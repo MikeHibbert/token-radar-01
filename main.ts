@@ -94,8 +94,19 @@ interface BuiltRow {
   watchlist: boolean;
   low_usd: number;
   high_usd: number;
+  rank_low: number;
+  rank_high: number;
+  value_p25: number;
+  value_p75: number;
   derivation: Derivation;
   economics: Economics;
+}
+
+interface BootstrapRange {
+  rank_low: number;
+  rank_high: number;
+  value_p25: number;
+  value_p75: number;
 }
 
 // --------------------------------------------------------------- constants --
@@ -111,6 +122,12 @@ const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const DASHBOARD_CAPS = { max_files: 400, max_bytes: 4_194_304 };
 const OFFENDER = /cex|bridge|stak|restak|wrap/i;
 const VALUE_COLS = [0, 1, 2, 3];
+// WHY (13 Dec 2026): the board used to print a point estimate with no refit
+// range. Every printed interval now comes from these 200 deterministic
+// resamples, and the count and seed travel with the board so the acceptance
+// layer can check the fields rather than take them on trust.
+const BOOTSTRAP_REFITS = 200;
+const BOOTSTRAP_SEED = 20261213;
 
 // ---------------------------------------------------------------- helpers --
 
@@ -507,6 +524,114 @@ function fitOddsModel(protocols: Protocol[], asOfMs: number): {
   return { beta, cvAuc: fullAuc, cvBrier: fullBrier, terms, placebos, probabilities };
 }
 
+// -------------------------------------------------------------- bootstrap --
+// A refit is not a second model: it is the same OLS on a resample of the token
+// comps, re-ranked with the same two-block order and the same tier offsets.
+// The returned band is therefore the range this snapshot's own refits give the
+// printed row, not a confidence interval imported from somewhere else.
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function bootstrapRanges(
+  snapshot: Snapshot,
+  training: Protocol[],
+  asOfMs: number,
+  refits: number,
+  seed: number,
+): Map<string, BootstrapRange> {
+  if (!Number.isInteger(refits) || refits < 1) throw new Error(`bootstrap needs a positive refit count, not ${refits}`);
+  if (!Number.isInteger(seed)) throw new Error(`bootstrap needs an integer seed, not ${seed}`);
+  const design = training.map((p) => valueFeatures(p, asOfMs));
+  const target = training.map((p) => Math.log(p.mcap_usd!));
+  const safePre = snapshot.protocols.filter((p) => tierOf(p) === 0);
+  const quarantine = snapshot.protocols.filter((p) => tierOf(p) === 1);
+  const liveRows = snapshot.protocols.filter((p) => tierOf(p) === 2);
+
+  const rawFor = (p: Protocol, beta: number[]): number =>
+    beta[0]! + beta[1]! * Math.log(Math.max(1, p.tvl_usd)) +
+    beta[2]! * changeOf(p) + beta[3]! * Math.log(yearsOnRecord(p, asOfMs));
+
+  const offsetsFor = (beta: number[]): number[] => {
+    const minSafe = Math.min(...safePre.map((p) => rawFor(p, beta)));
+    const maxQuarantine = Math.max(...quarantine.map((p) => rawFor(p, beta)));
+    let quarantineOffset = minSafe - maxQuarantine - Math.log(2);
+    let offsets = [0, quarantineOffset, 0];
+    const valueAt = (p: Protocol): number =>
+      clamp(Math.round(Math.exp(rawFor(p, beta) + offsets[tierOf(p)]!)), 1, VALUE_CAP);
+    for (let guard = 0; guard < 200; guard++) {
+      const safeMin = Math.min(...safePre.map(valueAt));
+      const quarantineMax = Math.max(...quarantine.map(valueAt));
+      if (quarantineMax < safeMin) break;
+      quarantineOffset -= 0.5;
+      offsets = [0, quarantineOffset, 0];
+    }
+    const minQuarantine = Math.min(...quarantine.map(valueAt));
+    const maxLiveRaw = Math.max(...liveRows.map((p) => rawFor(p, beta)));
+    let liveOffset = Math.log(Math.max(1, minQuarantine / 2)) - maxLiveRaw;
+    offsets = [0, quarantineOffset, liveOffset];
+    for (let guard = 0; guard < 200; guard++) {
+      const quarantineMin = Math.min(...quarantine.map(valueAt));
+      const liveMax = Math.max(...liveRows.map(valueAt));
+      if (liveMax < quarantineMin) break;
+      liveOffset -= 0.5;
+      offsets = [0, quarantineOffset, liveOffset];
+    }
+    return offsets;
+  };
+
+  const next = mulberry32(seed);
+  const ranks = new Map<string, number[]>(snapshot.protocols.map((p) => [p.slug, []]));
+  const values = new Map<string, number[]>(snapshot.protocols.map((p) => [p.slug, []]));
+  for (let refit = 0; refit < refits; refit++) {
+    const bootX: number[][] = [];
+    const bootY: number[] = [];
+    for (let i = 0; i < training.length; i++) {
+      const at = Math.floor(next() * training.length);
+      bootX.push(design[at]!);
+      bootY.push(target[at]!);
+    }
+    const beta = ols(bootX, bootY);
+    const offsets = offsetsFor(beta);
+    const implied = new Map<string, number>();
+    for (const p of snapshot.protocols) {
+      implied.set(p.slug, clamp(Math.round(Math.exp(rawFor(p, beta) + offsets[tierOf(p)]!)), 1, VALUE_CAP));
+    }
+    const ordered = snapshot.protocols.slice().sort((left, right) => {
+      const leftBlock = hasToken(left) ? 1 : 0;
+      const rightBlock = hasToken(right) ? 1 : 0;
+      if (leftBlock !== rightBlock) return leftBlock - rightBlock;
+      const leftValue = implied.get(left.slug)!;
+      const rightValue = implied.get(right.slug)!;
+      if (leftValue !== rightValue) return rightValue - leftValue;
+      return left.slug < right.slug ? -1 : left.slug > right.slug ? 1 : 0;
+    });
+    ordered.forEach((p, index) => {
+      ranks.get(p.slug)!.push(index + 1);
+      values.get(p.slug)!.push(implied.get(p.slug)!);
+    });
+  }
+
+  const ranges = new Map<string, BootstrapRange>();
+  for (const p of snapshot.protocols) {
+    const rowRanks = ranks.get(p.slug)!;
+    const rowValues = values.get(p.slug)!;
+    ranges.set(p.slug, {
+      rank_low: Math.min(...rowRanks),
+      rank_high: Math.max(...rowRanks),
+      value_p25: clamp(Math.round(quantile(rowValues, 0.25)), 1, VALUE_CAP),
+      value_p75: clamp(Math.round(quantile(rowValues, 0.75)), 1, VALUE_CAP),
+    });
+  }
+  return ranges;
+}
+
 // --------------------------------------------------------------- farm plan --
 
 function economicsFor(p: Protocol, rank: number, odds: number, watch: boolean): Economics {
@@ -604,6 +729,7 @@ const training = snapshot.protocols.filter((p) => hasToken(p) && p.mcap_usd !== 
 if (training.length < 30) throw new Error(`only ${training.length} token protocols carry a market cap`);
 const value = fitValueModel(training, asOfMs);
 const odds = fitOddsModel(snapshot.protocols, asOfMs);
+const bootstrap = bootstrapRanges(snapshot, training, asOfMs, BOOTSTRAP_REFITS, BOOTSTRAP_SEED);
 const [a, b, c, d] = value.beta as [number, number, number, number];
 
 function rawValue(p: Protocol): number {
@@ -672,6 +798,10 @@ const rows: BuiltRow[] = snapshot.protocols.map((p) => {
     watchlist: watchSet.has(p.slug),
     low_usd: 0,
     high_usd: 0,
+    rank_low: 0,
+    rank_high: 0,
+    value_p25: 0,
+    value_p75: 0,
     derivation: {
       ln_tvl: Math.round(Math.log(Math.max(1, p.tvl_usd)) * 10000) / 10000,
       curve_usd: Math.round(Math.exp(curveLog)),
@@ -711,10 +841,19 @@ rows.forEach((row, index) => {
   const unrounded = Math.exp(rawValue(p) + tierOffsets[row.tier]!);
   const low = clamp(Math.round(unrounded * Math.exp(value.residualQ25)), 1, VALUE_CAP);
   const high = clamp(Math.round(unrounded * Math.exp(value.residualQ75)), 1, VALUE_CAP);
+  // The fixed-seed refit band lands here, on the final row, next to the point
+  // estimate it qualifies: the bootstrap is computed once, upstream, and this
+  // is the wiring point — no row leaves this loop without its band attached.
+  const band = bootstrap.get(row.slug);
+  if (!band) throw new Error(`the fixed-seed bootstrap returned no band for ${row.slug}`);
   row.rank = index + 1;
   row.implied_value_usd = implied;
   row.low_usd = low;
   row.high_usd = high;
+  row.rank_low = band.rank_low;
+  row.rank_high = band.rank_high;
+  row.value_p25 = band.value_p25;
+  row.value_p75 = band.value_p75;
   row.derivation.low_usd = low;
   row.derivation.high_usd = high;
   row.derivation.formula =
@@ -739,6 +878,10 @@ const liveCount = rows.filter((row) => row.tier === 2).length;
 const boardTotal = rows.reduce((sum, row) => sum + row.implied_value_usd, 0);
 const stepsOk = rows.every((row) => row.farm_steps.length >= 3 && row.farm_steps.length <= 12 &&
   row.farm_steps.every((step) => step.trim().length >= 20 && step.trim().length <= 600 && step.includes('$')));
+const bandOk = bootstrap.size === snapshot.protocols.length && rows.every((row) =>
+  Number.isInteger(row.rank_low) && row.rank_low >= 1 &&
+  Number.isInteger(row.rank_high) && row.rank_high >= row.rank_low &&
+  row.value_p25 >= 1 && row.value_p75 >= row.value_p25);
 const distinctValues = new Set(rows.map((row) => row.implied_value_usd)).size;
 const issues: string[] = [];
 if (!ranksOk) issues.push('ranks are not 1..N');
@@ -749,6 +892,7 @@ if (top20Offenders > 0) issues.push(`${top20Offenders} of the top 20 rows are no
 if (!twoBlockOk) issues.push('a tokenless row follows a traded-token row');
 if (!formulaOk) issues.push('a board value differs from the published formula recomputation');
 if (!stepsOk) issues.push('a farm plan is malformed');
+if (!bandOk) issues.push('a row lacks a valid fixed-seed refit band');
 if (distinctValues <= 1) issues.push('all implied values are equal');
 if (issues.length > 0) {
   process.stderr.write(`token radar: refusing a board the gate would reject: ${issues.join('; ')}\n`);
@@ -830,6 +974,7 @@ const proof = {
     `all ${preToken} pre-token rows rank above all ${liveCount} live-token rows`,
     `board total ${moneyShort(boardTotal)}`,
     `${distinctValues} distinct implied values`,
+    `refit band on all ${rows.length} rows: ${BOOTSTRAP_REFITS} refits, fixed seed ${BOOTSTRAP_SEED}`,
   ],
 };
 
@@ -840,6 +985,9 @@ function pageRow(row: BuiltRow): unknown[] {
     row.symbol, row.rank, row.tier, row.age_years, row.launch_odds, row.watchlist ? 1 : 0,
     row.farm_steps, row.economics, row.derivation, row.low_usd, row.high_usd,
     row.tier === 0 ? 'safe' : row.tier === 1 ? 'quarantine' : 'live',
+    // Positions 22-25 of the page row: the fixed-seed refit band. The dashboard
+    // and tools/render.py read these four exactly at these indexes.
+    row.rank_low, row.rank_high, row.value_p25, row.value_p75,
   ];
 }
 
@@ -907,3 +1055,17 @@ process.stdout.write(
   `token radar: value held-out x${value.cv.med.toFixed(2)}, odds AUC ${odds.cvAuc.toFixed(3)} / Brier ${odds.cvBrier.toFixed(3)}; board total ${moneyShort(boardTotal)}\n` +
   `token radar: wrote ${outputDir}/board.json, data.js, dashboard/ (${dashboardFiles.length} files), screenshots/ (${shotFiles.length} images), dossier.json\n`,
 );
+
+// --------------------------------------------------------------- the cover --
+// The final step, in the order the ride asks for: (a) the refit band — the
+// rank_low-rank_high span and the value_p25-value_p75 span — on each row, then
+// (b) the total refit count, then (c) the fixed seed. The last line of the run
+// is the seed, so the cover ends with the refit count and the seed.
+for (const row of rows) {
+  process.stdout.write(
+    `cover band: #${row.rank} ${row.slug} ranks ${row.rank_low}-${row.rank_high} values ${money(row.value_p25)}-${money(row.value_p75)}\n`,
+  );
+}
+process.stdout.write(`cover band: on all ${rows.length} rows\n`);
+process.stdout.write(`cover: refit count ${BOOTSTRAP_REFITS}\n`);
+process.stdout.write(`cover: fixed seed ${BOOTSTRAP_SEED}\n`);

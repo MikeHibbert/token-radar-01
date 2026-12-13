@@ -11,7 +11,10 @@
       change: r[5], mcap: r[6], listed: r[7], hasToken: r[8] === 1,
       value: r[9], symbol: r[10], rank: r[11], tier: r[12], age: r[13],
       odds: r[14], watch: r[15] === 1, steps: r[16], econ: r[17],
-      deriv: r[18], low: r[19], high: r[20], block: r[21]
+      deriv: r[18], low: r[19], high: r[20], block: r[21],
+      // Fixed-seed refit band, wired from out/board.json rows: the rank span
+      // the 200 refits give the row and the P25/P75 of their implied values.
+      rankLow: r[22], rankHigh: r[23], bandP25: r[24], bandP75: r[25]
     };
   });
   var watchSet = new Set(DATA.watchlist || []);
@@ -179,6 +182,11 @@
     });
   }
 
+  function bandText(row) {
+    if (row.rankLow == null || row.bandP25 == null) return "—";
+    return "#" + row.rankLow + "-" + row.rankHigh + " · " + short(row.bandP25) + "-" + short(row.bandP75);
+  }
+
   function rowHtml(row) {
     var width = Math.max(2, Math.min(100, (row.value / MAX_VALUE) * 100));
     var selected = state.selected === row.slug ? " is-selected" : "";
@@ -190,6 +198,7 @@
       '<span class="num">' + short(row.tvl) + '</span>' +
       '<span class="num ' + changeClass + '">' + pct(row.change) + '</span>' +
       '<span><span class="val">' + short(row.value) + '</span><span class="bar" style="--w:' + width.toFixed(1) + '%"></span></span>' +
+      '<span class="num bandcell hide-sm">' + esc(bandText(row)) + '</span>' +
       '<span class="num">' + Math.round(row.odds * 100) + '%</span>' +
       '<span><span class="verdict ' + esc(row.econ.verdict) + '">' + esc(row.econ.verdict) + '</span></span>' +
       '<span class="num">' + signed(row.econ.net_per_hour) + '</span>' +
@@ -224,7 +233,9 @@
       '<tr><td>age factor (' + Number(row.age).toFixed(2) + 'y)</td><td>x' + Number(d.age_factor).toFixed(3) + '</td></tr>' +
       '<tr><td>tier factor</td><td>x' + Number(d.tier_factor).toFixed(3) + '</td></tr>' +
       '<tr><td><b>implied value</b></td><td><b>' + money(row.value) + '</b></td></tr>' +
-      '<tr><td>P25 / P75 band</td><td>' + short(row.low) + ' / ' + short(row.high) + '</td></tr>' +
+      '<tr><td>P25 / P75 residual band</td><td>' + short(row.low) + ' / ' + short(row.high) + '</td></tr>' +
+      '<tr><td>refit rank span</td><td>' + (row.rankLow == null ? "—" : "#" + row.rankLow + "-" + row.rankHigh + " of " + TOTAL) + '</td></tr>' +
+      '<tr><td>refit value P25 / P75</td><td>' + (row.bandP25 == null ? "—" : short(row.bandP25) + " / " + short(row.bandP75)) + '</td></tr>' +
       '</tbody></table>' +
       '<p class="formula">' + esc(d.formula) + '</p>' +
       '<h3>Farm economics</h3>' +
@@ -285,9 +296,9 @@
 
   function exportCsv() {
     var rows = filterRows();
-    var head = ["slug", "name", "category", "tier", "rank", "implied_value_usd", "tvl_usd", "change_7d", "launch_odds", "verdict", "net_per_hour", "p25_usd", "p75_usd"];
+    var head = ["slug", "name", "category", "tier", "rank", "implied_value_usd", "tvl_usd", "change_7d", "launch_odds", "verdict", "net_per_hour", "p25_usd", "p75_usd", "rank_low", "rank_high", "refit_p25_usd", "refit_p75_usd"];
     var lines = [head.join(",")].concat(rows.map(function (row) {
-      return [row.slug, row.name, row.category, row.tier, row.rank, row.value, row.tvl, row.change == null ? "" : row.change, row.odds, row.econ.verdict, row.econ.net_per_hour, row.low, row.high]
+      return [row.slug, row.name, row.category, row.tier, row.rank, row.value, row.tvl, row.change == null ? "" : row.change, row.odds, row.econ.verdict, row.econ.net_per_hour, row.low, row.high, row.rankLow, row.rankHigh, row.bandP25, row.bandP75]
         .map(function (value) {
           var text = String(value == null ? "" : value);
           return '"' + text.replace(/"/g, '""') + '"';

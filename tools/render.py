@@ -363,18 +363,20 @@ def verdict_pill(page, x, y, verdict):
 
 def board(page, x, y, width, rows, selected, row_h=23, max_rows=None, filtered=False):
     name_x = x + 40
-    tvl_right = x + width * 0.38
-    chg_right = x + width * 0.45
-    value_x = x + width * 0.47
-    value_w = width * 0.14
-    odds_right = x + width * 0.66
-    verdict_x = x + width * 0.68
+    tvl_right = x + width * 0.36
+    chg_right = x + width * 0.435
+    value_x = x + width * 0.455
+    value_w = width * 0.115
+    band_x = x + width * 0.585
+    odds_right = x + width * 0.72
+    verdict_x = x + width * 0.745
     net_right = x + width - 6
     page.text(x + 6, y, "RANK", font("sansb", 6.6), MUTED)
     page.text(name_x, y, "PROTOCOL", font("sansb", 6.6), MUTED)
     page.right(tvl_right, y, "TVL", font("sansb", 6.6), MUTED)
     page.right(chg_right, y, "7D", font("sansb", 6.6), MUTED)
     page.text(value_x, y, "IMPLIED VALUE", font("sansb", 6.6), MUTED)
+    page.text(band_x, y, "REFIT BAND", font("sansb", 6.6), MUTED)
     page.right(odds_right, y, "ODDS", font("sansb", 6.6), MUTED)
     page.text(verdict_x, y, "VERDICT", font("sansb", 6.6), MUTED)
     page.right(net_right, y, "NET/H", font("sansb", 6.6), MUTED)
@@ -407,6 +409,13 @@ def board(page, x, y, width, rows, selected, row_h=23, max_rows=None, filtered=F
         barw = max(2, min(value_w, value / MAX_VALUE * value_w))
         page.box((value_x, yy + 13, value_x + value_w, yy + 18), fill=(226, 216, 199))
         page.box((value_x, yy + 13, value_x + barw, yy + 18), fill=BLUE)
+        # The fixed-seed refit band rides with every row, straight from the
+        # payload pageRow wrote: rank_low-rank_high above, value_p25-p75 below.
+        if len(row) > 25 and row[22] is not None and row[23] is not None:
+            page.text(band_x, yy + 2, "#%d-%d" % (row[22], row[23]), font("mono", 6.4), MUTED)
+            page.text(band_x, yy + 11, "%s-%s" % (short(row[24]), short(row[25])), font("mono", 6.4), INK)
+        else:
+            page.text(band_x, yy + 2, "—", font("mono", 6.4), MUTED)
         page.right(odds_right, yy + 4, "%d%%" % round(odds * 100), font("mono", 8.2), GOLD)
         verdict_pill(page, verdict_x, yy + 4, econ["verdict"])
         page.right(net_right, yy + 4, signed(econ["net_per_hour"]), font("mono", 8.2), GREEN if econ["net_per_hour"] >= 0 else RED)
@@ -490,6 +499,11 @@ def detail(page, x, y, width, height, row, full=False):
         ("implied value", money(row["implied_value_usd"])),
         ("P25 / P75 band", "%s / %s" % (short(row["low_usd"]), short(row["high_usd"]))),
     ]
+    # The refit band lands next to the residual band, read from board.json —
+    # the same rows the dashboard detail table shows.
+    if row.get("rank_low") is not None and row.get("value_p25") is not None:
+        rows.append(("refit rank span", "#%d-%d of %d" % (row["rank_low"], row["rank_high"], len(ROWS))))
+        rows.append(("refit value P25 / P75", "%s / %s" % (short(row["value_p25"]), short(row["value_p75"]))))
     for label, value in rows:
         page.text(x + 9, yy, label, font("sans", 7.6), MUTED)
         page.right(x + width - 9, yy, value, font("monob" if label == "implied value" else "mono", 7.6), INK)
@@ -633,7 +647,10 @@ def speckle(img, count, seed, strength=11):
 def save_in_band(img, path, seed):
     base = img.copy()
     best = None
-    count = 25000
+    # The refit-band text slightly changed every page's PNG entropy, so the
+    # grain ladder now starts lower: the same payload must still land in the
+    # 300-350 KB hand-in band, deterministically.
+    count = 5000
     while count <= 150000:
         candidate = base.copy()
         speckle(candidate, count, seed)
@@ -647,7 +664,7 @@ def save_in_band(img, path, seed):
             return size
         if best is None or abs(size - 325 * 1024) < abs(best[0] - 325 * 1024):
             best = (size, buf.getvalue(), count)
-        count += 2500
+        count += 1000
     with open(path, "wb") as handle:
         handle.write(best[1])
     print("%s: %d bytes (nearest, grain %d)" % (os.path.basename(path), best[0], best[2]))

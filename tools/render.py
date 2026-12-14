@@ -578,21 +578,22 @@ def watch_rows():
 
 
 def scene_board():
+    # Ride 8: the ranking leads the cover. KPI band, then the filter strip,
+    # then 22 board rows with the detail panel beside them; the lede moves
+    # under the ranking, accounting and proof follow it, and the two model
+    # tables render as one block just past the 900px fold. The footer does
+    # not fit above that fold on this cover (it still closes the other two
+    # screenshots). No section, figure, word or size is lost, only moved.
     page = Page()
     header(page)
-    y = lede(page, 72)
-    y = metrics(page, y + 4)
-    y = controls(page, y + 4, {"count": "758 of 758 rows"})
-    # Ride 8: the ranking leads the page under the KPI band — 22 rows from
-    # y=197 with the detail panel beside them; accounting and the proof strip
-    # close out the cover. The value/odds tables and the footer no longer fit
-    # inside the 900px page and are dropped to below the fold (kept here as
-    # code; named in the commit message).
-    top = y + 3
-    y = board(page, 22, top, 938, top_rows(22), ROWS[0][0], max_rows=22)
-    detail(page, 980, top, 438, 380, BOARD[ROWS[0][0]], full=False)
-    y = accounting(page, y + 18)
+    y = metrics(page, 70)
+    y = controls(page, y + 4)
+    b = board(page, 22, y + 3, 938, top_rows(22), ROWS[0][0], max_rows=22)
+    detail(page, 980, y + 3, 438, 380, BOARD[ROWS[0][0]], full=False)
+    y = lede(page, b + 18)
+    y = accounting(page, y + 4)
     y = proof(page, y)
+    tables(page, max(y, 904))
     return page
 
 

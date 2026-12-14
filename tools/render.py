@@ -582,12 +582,17 @@ def scene_board():
     header(page)
     y = lede(page, 72)
     y = metrics(page, y + 4)
-    y = accounting(page, y + 6)
+    y = controls(page, y + 4, {"count": "758 of 758 rows"})
+    # Ride 8: the ranking leads the page under the KPI band — 22 rows from
+    # y=197 with the detail panel beside them; accounting and the proof strip
+    # close out the cover. The value/odds tables and the footer no longer fit
+    # inside the 900px page and are dropped to below the fold (kept here as
+    # code; named in the commit message).
+    top = y + 3
+    y = board(page, 22, top, 938, top_rows(22), ROWS[0][0], max_rows=22)
+    detail(page, 980, top, 438, 380, BOARD[ROWS[0][0]], full=False)
+    y = accounting(page, y + 18)
     y = proof(page, y)
-    y = tables(page, y)
-    y = controls(page, y, {"count": "758 of 758 rows"})
-    board(page, 22, y + 3, 938, top_rows(15), ROWS[0][0], max_rows=15)
-    detail(page, 980, y + 3, 438, 380, BOARD[ROWS[0][0]], full=False)
     return page
 
 

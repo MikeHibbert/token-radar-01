@@ -239,7 +239,7 @@ export function buildFarmPlan(row: ScoredProtocol, model: ValueModel): string[] 
   if (row.rank <= 10) {
     steps.push(
       // work_6ae2ca303f: review step cites the implied-value decomposition, not TVL alone.
-      `Review ${p.name}'s $${formatUsd(row.implied_value_usd)} implied value vs $${row.value_gap_usd === null ? 'n/a' : formatUsd(Math.abs(row.value_gap_usd))} value gap; $0 cost, ${plan.times[3]}.`,
+      `Review ${p.name}'s $${formatUsd(row.implied_value_usd)} implied value vs $${row.value_gap_usd == null ? 'n/a' : formatUsd(Math.abs(row.value_gap_usd as number))} value gap; $0 cost, ${plan.times[3]}.`,
     );
   }
   if (row.rank <= 3) {
@@ -257,8 +257,8 @@ export function whyRank(row: ScoredProtocol, model: ValueModel): string {
   const { a, b, c, d } = model.coefficients;
   const flow = row.required_annual_flow_usd ?? null;
   const gap =
-    row.value_gap_usd === null
+    row.value_gap_usd == null // work_6ae2ca303f: field is optional+nullable - undefined (pre-item row) and null (no FDV input) both mean not computable
       ? 'no supply/FDV input on this row, so the gap is not yet computable'
-      : `${row.value_gap_usd >= 0 ? 'above' : 'below'} what the token captures today by $${formatUsd(Math.abs(row.value_gap_usd))}`;
+      : `${(row.value_gap_usd as number) >= 0 ? 'above' : 'below'} what the token captures today by $${formatUsd(Math.abs(row.value_gap_usd))}`;
   return `Rank ${row.rank} of ${model.ranked}. ${p.name} is a ${ageWord(row.years)} ${p.category ?? 'unclassified'} protocol on ${chains} with $${formatUsd(p.tvl_usd)} TVL and ${change}. Its fitted implied value is $${formatUsd(row.implied_value_usd)}: ln(target) = ${signed(a, 4)} ${signed(b, 4)}*ln(TVL) ${signed(c, 6)}*7d ${signed(d, 4)}*ln(${row.years.toFixed(2)}y) = ${row.fitted_log.toFixed(4)}; exp(${row.fitted_log.toFixed(4)}) is that dollar value. The fit used ${model.n} pre-token rows with R2 ${model.r2.toFixed(3)}. As an implied token value (work item work_6ae2ca303f), that price implies a $${flow === null ? 'n/a' : formatUsd(flow)} annual value flow at the 10% required return; the implied FDV is ${gap}. This row's peer multiple is ${row.peer_multiple.toFixed(3)}x and its log residual is ${row.residual_log.toFixed(2)}.`;
 }

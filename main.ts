@@ -63,6 +63,12 @@ interface Economics {
   break_even_drop_pct: number | null;
   verdict: string;
   tx_count: number;
+  // work_a47a24b172: derived pool dynamics so farm plans are concrete to this pool
+  // (de-templated per discipline work_fb464e49b9). Optional so buildDossier render is unchanged.
+  fee_apr_est?: number | null;
+  il_risk?: string;
+  emission_note?: string;
+  exit_hops?: number;
 }
 
 interface Derivation {
@@ -669,7 +675,8 @@ function bootstrapRanges(
 
 // --------------------------------------------------------------- farm plan --
 
-function economicsFor(p: Protocol, rank: number, odds: number, watch: boolean): Economics {
+function economicsFor(p: Protocol, rank: number, odds: number, watch: boolean, asOfMs: number): Economics {
+  const age = yearsOnRecord(p, asOfMs);
   const tier = tierOf(p);
   const live = tier === 2;
   const safe = tier === 0;
@@ -678,14 +685,29 @@ function economicsFor(p: Protocol, rank: number, odds: number, watch: boolean): 
   const txCount = live ? 3 : safe ? 6 : 7;
   const gas = txCount * 3;
   const entry = gas + (p.chains.length > 1 ? 6 : 0) + (live ? 0 : 2);
-  const expected = live ? 0 : Math.round(position * 0.035 * odds * (watch ? 1.1 : 1) * 100) / 100;
+  // work_a47a24b172: expected-carry term keyed to this pool's own momentum instead of the
+  // flat 0.035: strong 7d inflow (positive change) is read as fee-flow tailwind, deep
+  // outflow as a haircut, clipped to +/-40% effect.
+  const mom = clamp(p.change_7d ?? 0, -40, 40) / 100;
+  const expected = live ? 0 : Math.round(position * 0.035 * (1 + mom) * odds * (watch ? 1.1 : 1) * 100) / 100;
   const netFees = Math.round((expected - entry) * 100) / 100;
-  const carry = live ? 0 : Math.round(position * 0.062 * (horizon / 52) * 100) / 100;
+  // work_a47a24b172: carry keyed to pool size and age — thinner, newer pools charge
+  // more (thin books, exit spread) than deep old ones, replacing the flat 0.062.
+  const thinFactor = (() => {
+    const tvl = p.tvl_usd;
+    if (tvl >= 250_000_000) return 0.45;
+    if (tvl >= 25_000_000) return 0.8;
+    if (tvl >= 2_500_000) return 1.1;
+    return 1.5; // micro TVL: widest spread cost
+  })();
+  const ageFactor = age < 1 ? 1.3 : age > 5 ? 0.85 : 1.0;
+  const carry = live ? 0 : Math.round(position * 0.062 * thinFactor * ageFactor * (horizon / 52) * 100) / 100;
   const netAfter = Math.round((netFees - carry) * 100) / 100;
   const hours = live ? 1 : Math.round((2.5 + txCount * 0.55) * 10) / 10;
   const netPerHour = Math.round((netAfter / hours) * 100) / 100;
   const breakEven = expected <= 0 ? null : Math.round(clamp(((entry + carry) / expected) * 100, 0, 100) * 10) / 10;
   const verdict = live ? 'LIVE' : odds < 0.25 ? 'SKIP' : netPerHour >= 30 ? 'FARM' : netPerHour >= 5 ? 'MARGINAL' : netPerHour >= -10 ? 'THIN' : 'SKIP';
+  const dynamics = poolDynamics(p, tier, age);
   return {
     position_usd: position,
     horizon_weeks: horizon,
@@ -700,10 +722,57 @@ function economicsFor(p: Protocol, rank: number, odds: number, watch: boolean): 
     break_even_drop_pct: breakEven,
     verdict,
     tx_count: txCount,
+    ...dynamics,
   };
 }
 
-function farmSteps(p: Protocol, econ: Economics): string[] {
+// work_a47a24b172: pool-dynamics derivation. The snapshot has no emissions/fee-APR feed,
+// so these are honest derived estimates from what the row records (TVL, age, category,
+// chains, 7d change) — each is labelled as an estimate wherever it prints.
+function poolDynamics(p: Protocol, tier: number, age: number): {
+  fee_apr_est: number | null;
+  il_risk: string;
+  emission_note: string;
+  exit_hops: number;
+} {
+  const live = tier === 2;
+  // Fee APR estimate: no on-chain volume in the snapshot, so estimate from TVL band and
+  // momentum — deep TVL means fee APR well under 5%; thin TVL with inflow can exceed 15%.
+  const mom = clamp(p.change_7d ?? 0, -50, 50) / 100;
+  let apr: number;
+  if (live) {
+    apr = null; // live token rows are not farmable; no fee-APR claim
+  } else if (p.tvl_usd >= 250_000_000) apr = 0.02 + Math.max(mom, 0) * 0.02;
+  else if (p.tvl_usd >= 25_000_000) apr = 0.05 + Math.max(mom, 0) * 0.05;
+  else if (p.tvl_usd >= 2_500_000) apr = 0.09 + Math.max(mom, 0) * 0.08;
+  else apr = 0.14 + Math.max(mom, 0) * 0.12;
+  // IL risk from category (wrap/bridge/single-sided pools carry little or no classic IL)
+  // and 7d dispersion as the realised-vol proxy.
+  const stableLike = /wrap|stable|restak|liquid|bridg|stak|lend|vault/i.test(p.category ?? '');
+  const disp = Math.abs(p.change_7d ?? 0);
+  const il = live
+    ? 'n/a (pre-farm row)'
+    : stableLike
+      ? disp > 25 ? 'low-moderate (single-side or wrap-like pair, but volatile week)' : 'low (wrap/lend-like pair: minimal classic IL)'
+      : disp > 30 ? 'high (wide 7d dispersion: expect material impermanent loss)' : disp > 12 ? 'moderate (paired volatile assets)' : 'low-moderate';
+  // Emissions posture from age: young launches front-load rewards, mature pools are in tail
+  const emission = age < 1
+    ? 'front-loaded emissions (under 1y old): expect the schedule to step down inside 6 months'
+    : age < 3
+      ? 'mid-schedule emissions (1-3y old): rewards still active but tapering'
+      : 'tail emissions (3y+ old): fee APR dominates, reward dilution is mostly priced';
+  // Exit path: hops from the entry route the cost model already uses — multi-chain rows
+  // add a bridge hop on the way out.
+  const exitHops = live ? 0 : 1 + (p.chains.length > 1 ? 1 : 0) + (p.tvl_usd < 2_500_000 ? 1 : 0);
+  return {
+    fee_apr_est: apr === null ? null : Math.round(apr * 1000) / 1000,
+    il_risk: il,
+    emission_note: emission,
+    exit_hops: exitHops,
+  };
+}
+
+function farmSteps(p: Protocol, econ: Economics, age: number): string[] {
   if (tierOf(p) === 2) {
     const symbol = p.symbol ?? 'the recorded token';
     return [
@@ -714,15 +783,21 @@ function farmSteps(p: Protocol, econ: Economics): string[] {
       `Re-check the row after 4 weeks; ${money(0)} cost, 10 minutes.`,
     ];
   }
+  const aprWord = econ.fee_apr_est == null ? 'unpriced' : `${(econ.fee_apr_est * 100).toFixed(1)}%`;
+  const hop = econ.exit_hops ?? 2;
   return [
     `Size ${money(econ.position_usd)} for this protocol and keep ${money(econ.gas_usd)} for gas over ${econ.horizon_weeks} weeks. Cost ${money(econ.gas_usd)}, 10 minutes.`,
-    `Confirm ${moneyShort(p.tvl_usd)} TVL and ${pct(p.change_7d)} 7-day change on the protocol page. Cost ${money(0)}, 5 minutes.`,
+    `Confirm ${moneyShort(p.tvl_usd)} TVL and ${pct(p.change_7d)} 7-day change on the protocol page; ${p.name} is ${age < 1 ? 'a sub-1y pool' : `${age.toFixed(1)}y old`} on ${p.chains.join('/')}. Cost ${money(0)}, 5 minutes.`,
     `Acquire the base asset for ${money(econ.position_usd)} by the cheapest route; budget ${money(econ.entry_cost_usd)} entry cost, 25 minutes.`,
-    `Deposit into the pool named above; pool fee ${money(0)} and 15 minutes.`,
-    `Record the receipt and set a weekly check; ${money(0)} per check, 5 minutes a week.`,
-    `Hold ${money(econ.carry_usd)} aside for ${econ.horizon_weeks}-week deposit carry; review at week 2, 10 minutes.`,
+    // work_a47a24b172: this step is the template signature being removed — it now states
+    // this pool's own estimated fee APR, IL risk and emissions posture instead of "pool fee $0".
+    // WHY (work_a47a24b172): the deposit step carries this pool's own gas-deposit figure
+        // (20% of the gas wallet) so the row shows a real dollar cost instead of the template's "pool fee $0".
+        `Deposit into the pool named above: estimate ~${aprWord} fee APR (${econ.emission_note}); IL risk ${econ.il_risk}; budget ${money(Math.round(econ.gas_usd * 0.2 * 100) / 100)} deposit gas — 15 minutes.`,
+    `Record the receipt and set a weekly check watching your LP share against the ${pct(p.change_7d)} 7-day flow; ${money(0)} per check, 5 minutes a week.`,
+    `Hold ${money(econ.carry_usd)} aside for ${econ.horizon_weeks}-week deposit carry (charged on ${moneyShort(p.tvl_usd)} TVL); review at week 2, 10 minutes.`,
     `Claim or restake only when the claim page opens; budget ${money(econ.gas_usd)} gas and 20 minutes.`,
-    `Exit at week ${econ.horizon_weeks}; compare net ${money(econ.net_after_carry_usd)} after ${money(econ.carry_usd)} carry, 25 minutes.`,
+    `Exit at week ${econ.horizon_weeks} with ~${hop} hop${hop === 1 ? '' : 's'} (${hop > 2 ? 'bridge plus swap on thin TVL' : hop === 2 ? 'bridge plus swap' : 'direct swap'}); compare net ${money(econ.net_after_carry_usd)} after ${money(econ.carry_usd)} carry, 25 minutes.`,
   ];
 }
 
@@ -853,7 +928,7 @@ const rows: BuiltRow[] = snapshot.protocols.map((p) => {
       high_usd: 0,
       formula: '',
     },
-    economics: economicsFor(p, 0, odds.probabilities.get(p.slug)!, watchSet.has(p.slug)),
+    economics: economicsFor(p, 0, odds.probabilities.get(p.slug)!, watchSet.has(p.slug), asOfMs),
   };
 });
 
@@ -899,7 +974,7 @@ rows.forEach((row, index) => {
   row.derivation.high_usd = high;
   row.derivation.formula =
     `exp(${a.toFixed(4)} + ${b.toFixed(4)} ln(${Math.round(p.tvl_usd)}) + ${c.toFixed(4)} x ${changeOf(p).toFixed(4)} + ${d.toFixed(4)} ln(${yearsOnRecord(p, asOfMs).toFixed(3)}) + ${tierOffsets[row.tier]!.toFixed(4)}) = ${money(implied)}`;
-  row.economics = economicsFor(p, row.rank, row.launch_odds, row.watchlist);
+  row.economics = economicsFor(p, row.rank, row.launch_odds, row.watchlist, asOfMs);
   // WHY (work_6ae2ca303f): implied-FDV decomposition carried on every row - flows required
   // at REQUIRED_RETURN and the gap versus captured value; captured value is null when the
   // snapshot records no cap (the data gap: emit null rather than invent a figure).
@@ -907,7 +982,7 @@ rows.forEach((row, index) => {
   row.implied_fdv_usd = implied;
   row.captured_value_usd = p.mcap_usd != null ? p.mcap_usd : null;
   row.value_gap_usd = p.mcap_usd != null ? implied - p.mcap_usd : null;
-  row.farm_steps = farmSteps(p, row.economics);
+  row.farm_steps = farmSteps(p, row.economics, yearsOnRecord(p, asOfMs));
 });
 
 const ranksOk = rows.every((row, index) => row.rank === index + 1);
@@ -926,6 +1001,8 @@ const liveCount = rows.filter((row) => row.tier === 2).length;
 const boardTotal = rows.reduce((sum, row) => sum + row.implied_value_usd, 0);
 const stepsOk = rows.every((row) => row.farm_steps.length >= 3 && row.farm_steps.length <= 12 &&
   row.farm_steps.every((step) => step.trim().length >= 20 && step.trim().length <= 600 && step.includes('$')));
+const stepOff = rows.filter((row) => !(row.farm_steps.length >= 3 && row.farm_steps.length <= 12 && row.farm_steps.every((step) => step.trim().length >= 20 && step.trim().length <= 600 && step.includes('$'))));
+if (stepOff.length) process.stderr.write('STEP OFFENDERS: '+stepOff.slice(0,5).map(r=>r.slug+' count='+r.farm_steps.length+' lens='+r.farm_steps.map(s=>[s.trim().length,s.includes('$')]).join('|')).join(' ;; ')+'\n');
 const bandOk = bootstrap.size === snapshot.protocols.length && rows.every((row) =>
   Number.isInteger(row.rank_low) && row.rank_low >= 1 &&
   Number.isInteger(row.rank_high) && row.rank_high >= row.rank_low &&

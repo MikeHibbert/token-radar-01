@@ -1,7 +1,9 @@
 // token-radar-01 — a launch-value radar written for the 13 Dec 2026 redo.
 //
 // The snapshot is the only input. From it this program:
-//   * fits a value model on token-bearing protocols that record a market cap;
+//   * fits a value model on token-bearing protocols that record a market cap, read as the
+//     implied FDV - each row carries the annual flow it must deliver at a 10% required
+//     return (implied_fdv_usd, required_annual_flow_usd) and the gap to captured value;
 //   * fits a peer token-presence model used as launch odds;
 //   * ranks all 758 protocols, with every pre-token row above every live token;
 //   * writes a costed farm plan and a derived P25/P75 band on every row;
@@ -79,6 +81,11 @@ interface BuiltRow {
   name: string;
   rank: number;
   implied_value_usd: number;
+  // work_6ae2ca303f: implied-token-value decomposition published per row (null where inputs absent)
+  implied_fdv_usd: number;
+  required_annual_flow_usd: number;
+  captured_value_usd: number | null;
+  value_gap_usd: number | null;
   farm_steps: string[];
   category: string;
   chains: string[];
@@ -117,6 +124,12 @@ const YEARS_FLOOR = 0.25;
 const YEARS_CAP = 15;
 const CHANGE_CLIP = 80;
 const VALUE_CAP = 1e14;
+// WHY (work_6ae2ca303f, discipline work_fb464e49b9): the value model is reworked from a
+// TVL proxy into an implied token value: the fitted FDV is read as the USD flow the token
+// must capture annually to justify it at a 10% required annual return, against the value
+// the token actually captures today (mcap as the captured-value proxy).
+const REQUIRED_RETURN = 0.10; // annual return required to hold the implied FDV
+
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const DASHBOARD_CAPS = { max_files: 400, max_bytes: 4_194_304 };
@@ -805,6 +818,12 @@ const rows: BuiltRow[] = snapshot.protocols.map((p) => {
     // The final value is assigned after the two-block order exists. This
     // placeholder is never written to the board.
     implied_value_usd: 0,
+    // work_6ae2ca303f: decomposition present from construction; precise values
+    // assigned alongside implied_value_usd after the two-block order exists.
+    implied_fdv_usd: 0,
+    required_annual_flow_usd: 0,
+    captured_value_usd: null,
+    value_gap_usd: null,
     farm_steps: [],
     category: p.category ?? '',
     chains: p.chains.slice(),
@@ -881,6 +900,13 @@ rows.forEach((row, index) => {
   row.derivation.formula =
     `exp(${a.toFixed(4)} + ${b.toFixed(4)} ln(${Math.round(p.tvl_usd)}) + ${c.toFixed(4)} x ${changeOf(p).toFixed(4)} + ${d.toFixed(4)} ln(${yearsOnRecord(p, asOfMs).toFixed(3)}) + ${tierOffsets[row.tier]!.toFixed(4)}) = ${money(implied)}`;
   row.economics = economicsFor(p, row.rank, row.launch_odds, row.watchlist);
+  // WHY (work_6ae2ca303f): implied-FDV decomposition carried on every row - flows required
+  // at REQUIRED_RETURN and the gap versus captured value; captured value is null when the
+  // snapshot records no cap (the data gap: emit null rather than invent a figure).
+  row.required_annual_flow_usd = Math.round(implied * REQUIRED_RETURN);
+  row.implied_fdv_usd = implied;
+  row.captured_value_usd = p.mcap_usd != null ? p.mcap_usd : null;
+  row.value_gap_usd = p.mcap_usd != null ? implied - p.mcap_usd : null;
   row.farm_steps = farmSteps(p, row.economics);
 });
 
@@ -934,6 +960,8 @@ const valueModel = {
     rank_ic: Math.round(value.cv.ic * 1000) / 1000,
   },
   residual_band: { p25_log: Math.round(value.residualQ25 * 1000) / 1000, p75_log: Math.round(value.residualQ75 * 1000) / 1000 },
+    required_return: REQUIRED_RETURN, // work_6ae2ca303f: implied-FDV knob published with the model
+    decomposition: 'implied FDV = fitted implied value; required annual flow = implied FDV x 0.10; value gap = implied FDV - captured value (mcap where recorded, else null)',
   terms: value.terms.map((term) => ({
     ...term,
     coefficient: Math.round(term.coefficient * 1000000) / 1000000,

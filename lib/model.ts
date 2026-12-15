@@ -43,6 +43,11 @@ const CHANGE_CLIP = 80;
 const YEARS_FLOOR = 0.25;
 const YEARS_CAP = 15;
 const VALUE_CAP = 100_000_000_000_000;
+// Required annual return used to invert an implied FDV into the annual value
+// flow (yield + emissions value) the market must credit for that FDV to be
+// earned back. Work item work_6ae2ca303f: the board value must expose the
+// flows decomposition, not read as a TVL proxy alone.
+export const REQUIRED_RETURN = 0.10;
 
 export interface Protocol {
   slug: string;
@@ -105,6 +110,8 @@ export interface ValueModel {
   watchlist_covered: number;
   outside_watchlist: number;
   tokenless_share: number;
+  required_return: number;
+  implied_flow_formula: string;
   // The log offset applied to each tier so the board is separated and its
   // values still never rise with rank. Published so the value can be
   // recomputed from the snapshot alone; set by rankProtocols.
@@ -128,6 +135,15 @@ export interface ScoredProtocol {
   // and values on the adjusted log, and the detail view shows both.
   adjusted_log: number;
   tier: number;
+  // Implied-value decomposition (work item work_6ae2ca303f): implied_fdv is
+  // the fitted implied token value; required_annual_flow_usd is the annual
+  // value flow the implied FDV must be matched by at REQUIRED_RETURN;
+  // captured_value_usd is what the token actually captures today (null while
+  // pre-token); value_gap_usd is implied_fdv minus captured_value.
+  implied_fdv_usd?: number;
+  required_annual_flow_usd?: number;
+  captured_value_usd?: number | null;
+  value_gap_usd?: number | null;
 }
 
 export function hasToken(p: Protocol): boolean {
@@ -327,7 +343,8 @@ export function fitValueModel(snapshot: Snapshot): ValueModel {
   }
   return {
     as_of: snapshot.as_of,
-    formula: 'implied = exp(a + b*ln(tvl_usd) + c*change_7d + d*ln(years_since_listed))',
+    formula:
+      'implied = exp(a + b*ln(tvl_usd) + c*change_7d + d*ln(years_since_listed)); implied-value decomposition: value_gap = implied_fdv - captured_value, required_annual_flow = implied_fdv * REQUIRED_RETURN',
     target: 'peer-implied mcap/TVL multiple by category, winsorized at p95 and shrunk k=3 toward the global median',
     n: eligible.length,
     coefficients: { a, b, c, d },
@@ -336,6 +353,9 @@ export function fitValueModel(snapshot: Snapshot): ValueModel {
     residual: fit.residual,
     shrinkage: SHRINKAGE,
     winsor_cap: market.cap,
+    required_return: REQUIRED_RETURN,
+    implied_flow_formula:
+      'decomposition: required_annual_flow = implied_fdv * REQUIRED_RETURN; value_gap = implied_fdv - captured_value; implied_fdv = (annualized_yield_flow + annual_emissions_value) / REQUIRED_RETURN in full form once revenue/emissions inputs exist in the snapshot',
     global_multiple: market.global,
     category_multiples: categoryMultiples,
     mean_change: meanChange,
@@ -429,8 +449,14 @@ export function rankProtocols(snapshot: Snapshot, model: ValueModel): ScoredProt
     if (yValue !== xValue) return yValue - xValue;
     return x.protocol.slug.localeCompare(y.protocol.slug);
   };
-  const tokenless = scored.filter((row) => !hasToken(row.protocol)).sort(byValue);
-  const traded = scored.filter((row) => hasToken(row.protocol)).sort(byValue);
+  // Attach the implied-value decomposition (work item work_6ae2ca303f) once
+  // implied_value_usd is final, before the board is ordered.
+  const decoded = scored.map((row) => ({
+    ...row,
+    ...valueDecomposition(row.implied_value_usd, row.protocol.mcap_usd),
+  }));
+  const tokenless = decoded.filter((row) => !hasToken(row.protocol)).sort(byValue);
+  const traded = decoded.filter((row) => hasToken(row.protocol)).sort(byValue);
   const ordered = [...tokenless, ...traded];
 
   // Ranks and values are assigned only after the two-block order exists. Each
@@ -451,4 +477,26 @@ export function rankProtocols(snapshot: Snapshot, model: ValueModel): ScoredProt
   if (outside < 60) throw new Error(`only ${outside} rows outside the watchlist`);
   if (scored.length < 100) throw new Error(`only ${scored.length} rows on the board`);
   return scored;
+}
+
+
+// The implied-value decomposition behind the board value (work item
+// work_6ae2ca303f): it states what the implied FDV demands (required annual
+// flow at REQUIRED_RETURN) against what the token actually captures today.
+export function valueDecomposition(
+  implied_fdv: number,
+  mcap_usd: number | null,
+): {
+  implied_fdv_usd: number;
+  required_annual_flow_usd: number;
+  captured_value_usd: number | null;
+  value_gap_usd: number | null;
+} {
+  const captured_value_usd = mcap_usd === null || mcap_usd === undefined ? null : mcap_usd;
+  return {
+    implied_fdv_usd: implied_fdv,
+    required_annual_flow_usd: implied_fdv * REQUIRED_RETURN,
+    captured_value_usd,
+    value_gap_usd: captured_value_usd === null ? null : implied_fdv - captured_value_usd,
+  };
 }
